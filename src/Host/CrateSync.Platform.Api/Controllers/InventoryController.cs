@@ -1,3 +1,6 @@
+using System.Security.Claims;
+using CrateSync.Platform.Inventory.Application.Stock.SetSellingPrice;
+using CrateSync.Platform.Identity.Domain.Authorization;
 using CrateSync.Platform.Warehousing.Application.Warehouses.GetWarehouse;
 using CrateSync.Platform.Warehousing.Application.Warehouses.SearchWarehouses;
 using CrateSync.Platform.Api.Authorization;
@@ -148,13 +151,57 @@ public sealed class InventoryController(
                 request.OriginCountry,
                 request.Quantity,
                 request.TransferReference,
-                request.Remarks, request.BatchId),
+                request.Remarks, request.BatchId, request.TransportCompany, request.DriverName, request.DriverPhone, request.VehicleNumber),
             cancellationToken);
 
         return result.IsFailure
             ? this.ToProblem(result.Error)
             : NoContent();
     }
+
+    [HttpGet("transfers")]
+    public async Task<IActionResult> ListTransfers(CancellationToken cancellationToken)
+    {
+        var rows = await sender.Send(new ListWarehouseTransfersQuery(), cancellationToken);
+        if (await accessService.HasTenantWideReadAsync(cancellationToken)) return Ok(rows);
+        var assigned = await accessService.GetAssignedWarehouseIdsAsync(cancellationToken);
+        return Ok(rows.Where(x => assigned.Contains(x.SourceWarehouseId) || assigned.Contains(x.DestinationWarehouseId)));
+    }
+
+    [HttpPatch("transfers/{id:guid}/{action}")]
+    public async Task<IActionResult> TransitionTransfer(Guid id, string action, [FromBody] TransferInspectionRequest? request, CancellationToken cancellationToken)
+    {
+        if (action is not ("dispatch" or "cancel" or "receive")) return BadRequest();
+        var transfer = await sender.Send(new GetWarehouseTransferQuery(id), cancellationToken);
+        if (transfer is null) return NotFound();
+        var warehouseId = action == "receive" ? transfer.DestinationWarehouseId : transfer.SourceWarehouseId;
+        if (!await accessService.CanAdminWarehouseAsync(warehouseId, cancellationToken)) return Forbid();
+        if (action == "receive" && request is null) return BadRequest();
+        var result = await sender.Send(new TransitionWarehouseTransferCommand(id, action, request?.Accepted ?? 0, request?.Damaged ?? 0, request?.Missing ?? 0, request?.Remarks), cancellationToken);
+        return result.IsFailure ? this.ToProblem(result.Error) : NoContent();
+    }
+
+    public sealed record TransferInspectionRequest(int Accepted, int Damaged, int Missing, string? Remarks);
+
+    [HttpPut("stock/{balanceId:guid}/selling-price")]
+    public async Task<IActionResult> SetSellingPrice(Guid balanceId, [FromBody] SellingPriceRequest request, CancellationToken cancellationToken)
+    {
+        if (!await accessService.CanAdminWarehouseAsync(request.WarehouseId, cancellationToken)) return Forbid();
+        var subject = User.FindFirstValue(CrateSyncClaimTypes.Subject) ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(subject, out var userId)) return Forbid();
+        var result = await sender.Send(new SetSellingPriceCommand(balanceId, request.WarehouseId, request.Price, request.Currency, userId, request.Reason), cancellationToken);
+        return result.IsFailure ? this.ToProblem(result.Error) : NoContent();
+    }
+
+    [HttpGet("stock/{balanceId:guid}/selling-price/history")]
+    public async Task<IActionResult> GetSellingPriceHistory(Guid balanceId, [FromQuery] Guid warehouseId, CancellationToken cancellationToken)
+    {
+        if (!await accessService.CanReadWarehouseAsync(warehouseId, cancellationToken)) return Forbid();
+        var history = await sender.Send(new GetSellingPriceHistoryQuery(balanceId, warehouseId), cancellationToken);
+        return history is null ? NotFound() : Ok(history);
+    }
+
+    public sealed record SellingPriceRequest(Guid WarehouseId, decimal Price, string Currency, string Reason);
 
     [HttpPost("adjustments")]
     public async Task<IActionResult> Adjust(
