@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import CustomerInvoicesPanel from './CustomerInvoicesPanel.vue'
 import { CButton } from '@coreui/vue'
 import { apiFetch } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
 
 interface Sale { lineId:string; orderId:string; orderNumber:string; fulfilledAtUtc:string; customerId:string; customerName:string; warehouseId:string; warehouseName:string; productName:string; varietyName:string; batchId:string; batchCode:string|null; shipmentId:string|null; quantity:number; unitPrice:number; currency:string }
 interface Row { sale:Sale; revenue:number; landedCostPerPackage:number|null; costOfGoods:number|null; grossProfit:number|null; grossMarginPercent:number|null; pendingReason:string|null }
+const section=ref<'profitability'|'invoices'>('invoices')
 const auth=useAuthStore()
 const allowed=computed(()=>{const t=auth.me?.currentTenant;return t?.accessMode==='SuperAdmin'||t?.roles.includes('TenantOwner')||t?.roles.includes('Finance')})
 const day=(d:Date)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
@@ -52,6 +54,9 @@ onMounted(()=>void load())
 
 <template>
   <section v-if="allowed" class="page-stack finance-page">
+    <nav class="d-flex gap-2 flex-wrap" aria-label="Finance sections"><CButton :color="section==='invoices'?'primary':'secondary'" :variant="section==='invoices'?undefined:'outline'" @click="section='invoices'">Customer invoices</CButton><CButton :color="section==='profitability'?'primary':'secondary'" :variant="section==='profitability'?undefined:'outline'" @click="section='profitability'">Profitability</CButton></nav>
+    <CustomerInvoicesPanel v-if="section==='invoices'"/>
+    <template v-else>
     <div class="page-heading catalog-page-heading"><div><p class="eyebrow catalog-page-eyebrow">Finance</p><h1>Sales profitability</h1><p>Fulfilled sales against current shipment landed costs.</p></div></div>
     <div class="finance-panel finance-stack">
       <div class="finance-filters">
@@ -90,6 +95,7 @@ onMounted(()=>void load())
           <div class="finance-line-content"><span>{{r.sale.customerName}} · {{r.sale.warehouseName}} · {{r.sale.batchCode??'Unclassified'}}</span><span>Sale price / package: {{money(r.sale.unitPrice,r.sale.currency)}}</span><span>Landed cost / package: {{money(r.landedCostPerPackage,r.sale.currency)}}</span><span>Cost of goods: {{money(r.costOfGoods,r.sale.currency)}}</span><span>Gross profit: {{money(r.grossProfit,r.sale.currency)}}</span><span>Margin: {{r.grossMarginPercent===null?'Pending':r.grossMarginPercent+'%'}}</span><p v-if="r.pendingReason" class="finance-note">{{r.pendingReason}}</p></div>
         </details>
       </section>
+    </template>
     </template>
   </section>
   <p v-else class="status-message status-error">Finance access is required.</p>

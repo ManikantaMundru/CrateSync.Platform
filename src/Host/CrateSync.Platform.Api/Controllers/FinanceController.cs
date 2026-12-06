@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using CrateSync.Platform.Finance.Application.Profitability;
 using CrateSync.Platform.InboundLogistics.Application.Shipments.Costing;
 using CrateSync.Platform.Identity.Domain.Authorization;
@@ -137,10 +138,12 @@ public sealed class FinanceController(
         return Ok(filtered);
     }
 
+    public sealed record RecordCustomerCollectionRequest(decimal Amount, string Reference, DateTimeOffset? PaidAtUtc, string? Method, string? Notes);
+
     [HttpPost("customer-invoices/{id:guid}/payments")]
     public async Task<IActionResult> RecordCustomerPayment(
         Guid id,
-        RecordPaymentRequest request,
+        RecordCustomerCollectionRequest request,
         CancellationToken cancellationToken)
     {
         if (!await accessService.HasPermissionAsync(TenantPermission.ManageFinance, cancellationToken))
@@ -154,11 +157,13 @@ public sealed class FinanceController(
         if (accessResult is not null)
             return accessResult;
 
+        if (!Guid.TryParse(User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || actor == Guid.Empty) return Forbid();
+        if (request.Method is not ("Cash" or "BankTransfer" or "UPI" or "Cheque" or "Other")) return BadRequest(new { title = "Select a payment method." });
         var result = await sender.Send(
             new RecordCustomerPaymentCommand(
                 id,
                 request.Amount,
-                request.Reference),
+                request.Reference, request.PaidAtUtc, request.Method, request.Notes, actor),
             cancellationToken);
 
         return result.IsFailure

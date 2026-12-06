@@ -6,4 +6,4 @@ namespace CrateSync.Platform.Finance.Application.Receivables.RecordCustomerPayme
 public sealed record RecordCustomerPaymentCommand(
     Guid CustomerInvoiceId,
     decimal Amount,
-    string Reference) : ICommand<Result<Guid>>;
+    string Reference, DateTimeOffset? PaidAtUtc = null, string? Method = null, string? Notes = null, Guid? RecordedBy = null) : ICommand<Result<Guid>>;
