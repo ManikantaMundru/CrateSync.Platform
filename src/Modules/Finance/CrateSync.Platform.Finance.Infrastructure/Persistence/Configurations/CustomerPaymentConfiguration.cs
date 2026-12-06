@@ -48,6 +48,10 @@ internal sealed class CustomerPaymentConfiguration
         builder.Property(x => x.PaidAtUtc)
             .IsRequired();
 
+        builder.Property(x => x.Method).HasMaxLength(20);
+        builder.Property(x => x.Notes).HasMaxLength(500);
+        builder.Property(x => x.RecordedBy);
+        builder.Property(x => x.RecordedAtUtc);
         builder.HasIndex("CustomerInvoiceId");
         builder.HasIndex(x => x.PaidAtUtc);
     }
