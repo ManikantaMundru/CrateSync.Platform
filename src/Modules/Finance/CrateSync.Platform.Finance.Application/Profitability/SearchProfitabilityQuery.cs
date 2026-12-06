@@ -1,0 +1,31 @@
+using CrateSync.Platform.BuildingBlocks.Application;
+using CrateSync.Platform.BuildingBlocks.Application.Queries;
+
+namespace CrateSync.Platform.Finance.Application.Profitability;
+
+public sealed record SearchProfitabilityQuery(DateTimeOffset FromUtc, DateTimeOffset ToUtc, Guid? WarehouseId, Guid? CustomerId) : IQuery<IReadOnlyCollection<ProfitabilitySale>>;
+public sealed record ProfitabilitySale(Guid LineId, Guid OrderId, string OrderNumber, DateTimeOffset FulfilledAtUtc, Guid CustomerId, string CustomerName, Guid WarehouseId, string WarehouseName, Guid ProductVarietyId, string ProductName, string VarietyName, Guid BatchId, string? BatchCode, Guid? ShipmentId, int Quantity, decimal UnitPrice, string Currency);
+public sealed record ProfitabilityLine(ProfitabilitySale Sale, decimal Revenue, decimal? LandedCostPerPackage, decimal? CostOfGoods, decimal? GrossProfit, decimal? GrossMarginPercent, string? PendingReason);
+public interface IProfitabilityReadService
+{
+    Task<IReadOnlyCollection<ProfitabilitySale>> SearchAsync(Guid tenantId, SearchProfitabilityQuery query, CancellationToken cancellationToken);
+}
+internal sealed class SearchProfitabilityQueryHandler(IProfitabilityReadService readService, ITenantContext tenant) : IQueryHandler<SearchProfitabilityQuery, IReadOnlyCollection<ProfitabilitySale>>
+{
+    public Task<IReadOnlyCollection<ProfitabilitySale>> Handle(SearchProfitabilityQuery request, CancellationToken cancellationToken) =>
+        readService.SearchAsync(tenant.TenantId, request, cancellationToken);
+}
+public static class ProfitabilityCalculator
+{
+    public static ProfitabilityLine Calculate(ProfitabilitySale sale, decimal? costPerPackage, string? costCurrency, string? pendingReason)
+    {
+        var revenue = sale.Quantity * sale.UnitPrice;
+        if (pendingReason is null && !costPerPackage.HasValue) pendingReason = "Landed cost unavailable.";
+        if (pendingReason is null && !string.Equals(sale.Currency, costCurrency, StringComparison.OrdinalIgnoreCase))
+            pendingReason = "Sales and costing currencies differ; conversion is not configured.";
+        if (pendingReason is not null) return new(sale, revenue, null, null, null, null, pendingReason);
+        var cost = decimal.Round(sale.Quantity * costPerPackage!.Value, 2, MidpointRounding.AwayFromZero);
+        var profit = revenue - cost;
+        return new(sale, revenue, costPerPackage, cost, profit, revenue == 0 ? null : decimal.Round(profit / revenue * 100, 2, MidpointRounding.AwayFromZero), null);
+    }
+}
