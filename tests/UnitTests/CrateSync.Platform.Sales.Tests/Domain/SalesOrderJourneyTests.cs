@@ -203,9 +203,40 @@ public sealed class SalesOrderJourneyTests
 
         // Assert
         exception.Message.ShouldBe(
-            "Product variety already exists on this order.");
+            "Product variety and origin already exist on this order.");
 
         order.Lines.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void ConfirmedOrder_CanRetryWithoutChangingOriginalConfirmationDate()
+    {
+        var order = CreateOrder();
+        AddLine(order, Guid.NewGuid(), 10, "ZAR");
+        order.Confirm(Now.AddMinutes(1));
+        order.RecordReservationFailure("Previous failure", Now.AddMinutes(2));
+        order.ClearDomainEvents();
+        order.Confirm(Now.AddMinutes(3));
+        order.ConfirmedAtUtc.ShouldBe(Now.AddMinutes(1));
+        order.ReservationFailureReason.ShouldBeNull();
+        order.DomainEvents.OfType<SalesOrderConfirmedDomainEvent>().Count().ShouldBe(1);
+    }
+
+    [Fact]
+    public void DraftBatchQuantityChange_PreservesPriceAndPackaging()
+    {
+        var order = CreateOrder();
+        var batch = Guid.NewGuid();
+        var line = order.AddLine(Guid.NewGuid(), new CrateQuantity(1), new PackSize(100m),
+            new Money(250m, new Currency("ZAR")), Now, "ZA", batch, "B01", 100);
+        order.ChangeLineQuantity(line.Id, new CrateQuantity(5), Now.AddMinutes(1));
+        line.Quantity.Value.ShouldBe(5);
+        line.UnitPrice.Amount.ShouldBe(250m);
+        line.FruitsPerPack.ShouldBe(100);
+        line.BatchId.ShouldBe(batch);
+        line.LineTotal.ShouldBe(1250m);
+        order.Confirm(Now.AddMinutes(2));
+        Should.Throw<InvalidOperationException>(() => order.ChangeLineQuantity(line.Id, new CrateQuantity(6), Now));
     }
 
     private static SalesOrder CreateOrder()
