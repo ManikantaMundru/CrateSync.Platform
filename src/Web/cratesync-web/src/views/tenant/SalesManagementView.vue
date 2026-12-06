@@ -29,7 +29,46 @@ const tabs = ['Overview','Order lines','Delivery'] as const
 const canEdit = computed(() => !!selected.value && status(selected.value.status)==='Draft' && canAdmin(selected.value.warehouseId))
 const matches = computed(() => eligible.value.filter(s=>[s.productName,s.varietyName,s.batchCode,s.originCountry].join(' ').toLowerCase().includes(productSearch.value.trim().toLowerCase())))
 const validQuantity = computed(() => !!chosen.value && Number.isInteger(Number(quantity.value)) && Number(quantity.value)>0 && Number(quantity.value)<=chosen.value.available)
-function openPicker(){stockId.value='';quantity.value=1;productSearch.value='';picker.value=true}
+interface FifoSelection { productVarietyId:string; originCountry:string; quantity:number; packWeightKg:number|null; fruitsPerPack:number|null; currency:string }
+interface FifoLine { balanceId:string; batchId:string; batchCode:string; originalReceivedAtUtc:string; quantity:number; sellingPrice:number; currency:string }
+interface FifoPlan { requested:number; allocated:number; shortfall:number; lines:FifoLine[] }
+const pickerMode=ref<'manual'|'fifo'>('manual')
+const fifoKey=ref(''), fifoQuantity=ref<number|string>(1), fifoPlan=ref<FifoPlan|null>(null), fifoSelection=ref<FifoSelection|null>(null)
+const groupKey=(s:Stock)=>JSON.stringify([s.productVarietyId,s.originCountry,s.packWeightKg,s.fruitsPerPack,s.sellingCurrency])
+const fifoGroups=computed(()=> {
+  const groups=new Map<string,{key:string;stock:Stock;available:number}>()
+  for(const s of eligible.value.filter(s=>s.originalReceivedAtUtc)){
+    const key=groupKey(s), group=groups.get(key)
+    if(group)group.available+=s.available
+    else groups.set(key,{key,stock:s,available:s.available})
+  }
+  return [...groups.values()]
+})
+const fifoGroup=computed(()=>fifoGroups.value.find(g=>g.key===fifoKey.value))
+const fifoTotal=computed(()=>fifoPlan.value?.lines.reduce((sum,l)=>sum+l.quantity*l.sellingPrice,0)??0)
+watch([fifoKey,fifoQuantity,pickerMode],()=>{fifoPlan.value=null;fifoSelection.value=null})
+async function previewFifo(){
+  const o=selected.value,g=fifoGroup.value,q=Number(fifoQuantity.value)
+  if(!o||!canEdit.value||!g||!Number.isInteger(q)||q<=0)return
+  const selection:FifoSelection={productVarietyId:g.stock.productVarietyId,originCountry:g.stock.originCountry,quantity:q,packWeightKg:g.stock.packWeightKg,fruitsPerPack:g.stock.fruitsPerPack,currency:g.stock.sellingCurrency!}
+  fifoPlan.value=null;fifoSelection.value=null
+  await run(async()=>{
+    fifoPlan.value=await apiFetch<FifoPlan>(`/api/sales-orders/${o.id}/fifo-preview`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(selection)})
+    fifoSelection.value=selection
+  })
+}
+async function applyFifo(){
+  const o=selected.value,plan=fifoPlan.value,selection=fifoSelection.value
+  if(!o||!canEdit.value||!plan||!selection||plan.shortfall!==0||!plan.lines.length)return
+  await run(async()=>{
+    try{
+      await apiFetch(`/api/sales-orders/${o.id}/fifo-lines`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({selection,expectedLines:plan.lines})})
+    }catch(e){fifoPlan.value=null;fifoSelection.value=null;throw e}
+    picker.value=false;fifoPlan.value=null;fifoSelection.value=null
+    await loadOrders();await selectOrder(o.id)
+  })
+}
+function openPicker(){pickerMode.value='manual';fifoKey.value='';fifoQuantity.value=1;fifoPlan.value=null;fifoSelection.value=null;stockId.value='';quantity.value=1;productSearch.value='';picker.value=true}
 function backToList(){if(busy.value)return;mobileDetail.value=false;creating.value=false;selected.value=null;picker.value=false}
 function badgeClass(v:string|number){return 'sales-status sales-status--'+status(v).toLowerCase()}
 
@@ -157,6 +196,11 @@ async function transition(operation:string){confirmCancel.value=false;const id=s
       <CModalBody class="sales-stack">
         <small>{{selected ? warehouseName(selected.warehouseId) : ''}} · Oldest known stock first</small>
         <div v-if="error" class="status-message status-error" role="alert">{{error}}</div>
+        <nav class="sales-tabs" aria-label="Allocation method">
+          <CButton size="sm" :color="pickerMode==='manual'?'primary':'secondary'" :variant="pickerMode==='manual'?undefined:'outline'" :disabled="busy" @click="pickerMode='manual'">Manual batch</CButton>
+          <CButton size="sm" :color="pickerMode==='fifo'?'primary':'secondary'" :variant="pickerMode==='fifo'?undefined:'outline'" :disabled="busy" @click="pickerMode='fifo'">Automatic FIFO</CButton>
+        </nav>
+        <template v-if="pickerMode==='manual'">
         <label class="form-field"><span>Search inventory</span><input v-model="productSearch" class="form-control" placeholder="Product, variety, batch or origin"></label>
         <div class="sales-picker-list"><button v-for="s in matches" :key="s.id" type="button" class="sales-order-card" :class="{chosen:stockId===s.id}" :aria-pressed="stockId===s.id" :disabled="busy" @click="stockId=s.id;quantity=1">
           <strong>{{s.productName}} / {{s.varietyName}}</strong><small>{{s.batchCode}} · {{s.originCountry}} · {{s.fruitsPerPack != null?s.fruitsPerPack+' fruits':s.packWeightKg+' kg'}} / pack</small>
@@ -164,8 +208,23 @@ async function transition(operation:string){confirmCancel.value=false;const id=s
         </button></div>
         <p v-if="!matches.length" class="sales-empty">No matching batches.</p>
         <template v-if="chosen"><label class="form-field"><span>Packages (max {{chosen.available}})</span><input v-model.number="quantity" type="number" min="1" :max="chosen.available" step="1" class="form-control"></label><div class="sales-row"><strong>Line total</strong><strong>{{validQuantity?money(Number(quantity)*chosen.sellingPrice!,chosen.sellingCurrency):'—'}}</strong></div></template>
+        </template>
+        <template v-else>
+          <p>Choose a matching product specification. Oldest eligible stock is selected first. No reservation is made until the order is confirmed.</p>
+          <label class="form-field"><span>Product, origin and packaging</span><select v-model="fifoKey" class="form-select" :disabled="busy"><option value="">Select specification</option><option v-for="g in fifoGroups" :key="g.key" :value="g.key">{{g.stock.productName}} / {{g.stock.varietyName}} · {{g.stock.originCountry}} · {{g.stock.fruitsPerPack!=null?g.stock.fruitsPerPack+' fruits':g.stock.packWeightKg+' kg'}} · {{g.stock.sellingCurrency}}</option></select></label>
+          <small v-if="fifoGroup">{{fifoGroup.available}} eligible packages across remaining batches</small>
+          <p v-if="!fifoGroups.length" class="sales-empty">No priced batches with known receipt dates are eligible for automatic FIFO. Manual selection remains available.</p>
+          <label class="form-field"><span>Requested packages</span><input v-model.number="fifoQuantity" type="number" min="1" step="1" class="form-control" :disabled="busy"></label>
+          <CButton color="primary" variant="outline" :disabled="busy||!fifoGroup||!Number.isInteger(Number(fifoQuantity))||Number(fifoQuantity)<=0" @click="previewFifo">Preview allocation</CButton>
+          <template v-if="fifoPlan">
+            <div class="sales-kpis"><article><small>Requested</small><strong>{{fifoPlan.requested}}</strong></article><article><small>Allocated in preview</small><strong>{{fifoPlan.allocated}}</strong></article></div>
+            <div v-if="fifoPlan.shortfall" class="alert alert-warning">Shortfall: {{fifoPlan.shortfall}} packages. Reduce the requested quantity or select other stock.</div>
+            <div v-for="line in fifoPlan.lines" :key="line.balanceId" class="sales-line"><div class="sales-row"><strong>{{line.batchCode}}</strong><strong>{{money(line.quantity*line.sellingPrice,line.currency)}}</strong></div><small>{{line.quantity}} × {{money(line.sellingPrice,line.currency)}} · Received {{new Date(line.originalReceivedAtUtc).toLocaleDateString()}}</small></div>
+            <div class="sales-row"><strong>Total</strong><strong>{{money(fifoTotal,fifoSelection?.currency??null)}}</strong></div>
+          </template>
+        </template>
       </CModalBody>
-      <CModalFooter><CButton color="secondary" variant="outline" :disabled="busy" @click="picker=false">Back</CButton><CButton color="primary" :disabled="busy||!validQuantity" @click="addLine">Add to order</CButton></CModalFooter>
+      <CModalFooter><CButton color="secondary" variant="outline" :disabled="busy" @click="picker=false">Back</CButton><CButton v-if="pickerMode==='manual'" color="primary" :disabled="busy||!validQuantity" @click="addLine">Add to order</CButton><CButton v-else color="primary" :disabled="busy||!fifoPlan||fifoPlan.shortfall!==0||!fifoPlan.lines.length" @click="applyFifo">Add allocated batches</CButton></CModalFooter>
     </CModal>
     <CModal :visible="confirmCancel" @close="confirmCancel=false"><CModalHeader><CModalTitle>Cancel order?</CModalTitle></CModalHeader><CModalBody>This cancels the order and releases any existing reservation. Continue?</CModalBody><CModalFooter><CButton color="secondary" variant="outline" @click="confirmCancel=false">Keep order</CButton><CButton color="danger" :disabled="busy" @click="transition('cancel')">Cancel order</CButton></CModalFooter></CModal>
   </section>
