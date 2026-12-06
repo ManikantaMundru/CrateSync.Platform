@@ -216,11 +216,12 @@ public sealed class FinanceController(
         if (shipment.IsFailure)
             return this.ToProblem(shipment.Error);
 
-        if (!await accessService.HasPermissionAsync(TenantPermission.ManageFinance,
-                cancellationToken))
-        {
-            return Forbid();
-        }
+        if (shipment.Value.SupplierId != request.SupplierId)
+            return BadRequest(new { title = "Supplier must match the shipment supplier." });
+        if (request.Lines.Any(l => l.ProductVarietyId.HasValue && !shipment.Value.Lines.Any(s => s.ProductVarietyId == l.ProductVarietyId.Value)))
+            return BadRequest(new { title = "Invoice product must belong to the shipment." });
+        if (request.InvoiceDateUtc == default || request.InvoiceDateUtc > DateTimeOffset.UtcNow)
+            return BadRequest(new { title = "Select a valid invoice date." });
 
         var result = await sender.Send(
             new CreateSupplierInvoiceCommand(
@@ -292,7 +293,7 @@ public sealed class FinanceController(
     [HttpPost("supplier-invoices/{id:guid}/payments")]
     public async Task<IActionResult> RecordSupplierPayment(
         Guid id,
-        RecordPaymentRequest request,
+        RecordCustomerCollectionRequest request,
         CancellationToken cancellationToken)
     {
         if (!await accessService.HasPermissionAsync(TenantPermission.ManageFinance, cancellationToken))
@@ -306,11 +307,13 @@ public sealed class FinanceController(
         if (accessResult is not null)
             return accessResult;
 
+        if (!Guid.TryParse(User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || actor == Guid.Empty) return Forbid();
+        if (request.Method is not ("Cash" or "BankTransfer" or "UPI" or "Cheque" or "Other")) return BadRequest(new { title = "Select a payment method." });
         var result = await sender.Send(
             new RecordSupplierPaymentCommand(
                 id,
                 request.Amount,
-                request.Reference),
+                request.Reference, request.PaidAtUtc, request.Method, request.Notes, actor),
             cancellationToken);
 
         return result.IsFailure

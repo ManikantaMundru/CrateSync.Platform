@@ -28,4 +28,4 @@ public sealed record SupplierPaymentResponse(
     Guid Id,
     decimal Amount,
     string Reference,
-    DateTimeOffset PaidAtUtc);
+    DateTimeOffset PaidAtUtc, string? Method = null, string? Notes = null, Guid? RecordedBy = null, DateTimeOffset? RecordedAtUtc = null);
