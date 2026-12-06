@@ -1,12 +1,9 @@
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 namespace CrateSync.Platform.Inventory.Infrastructure.Persistence.Migrations;
 
-[DbContext(typeof(InventoryDbContext))]
-[Migration("20261206123000_ReconcileLegacyInventory")]
-public sealed class ReconcileLegacyInventory : Migration
+public partial class ReconcileLegacyInventory : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
     {
