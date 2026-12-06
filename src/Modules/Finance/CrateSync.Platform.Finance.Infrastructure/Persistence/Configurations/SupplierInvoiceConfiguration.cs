@@ -42,6 +42,7 @@ internal sealed class SupplierInvoiceConfiguration
         builder.Property(x => x.CreatedAtUtc).IsRequired();
         builder.Property(x => x.UpdatedAtUtc).IsRequired();
         builder.Property(x => x.VoidAtUtc);
+        builder.Property<byte[]>("RowVersion").IsRequired().IsRowVersion();
 
         builder.Ignore(x => x.TotalAmount);
         builder.Ignore(x => x.AmountPaid);
