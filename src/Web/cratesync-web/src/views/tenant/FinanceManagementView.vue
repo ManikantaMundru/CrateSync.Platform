@@ -4,7 +4,7 @@ import { CButton } from '@coreui/vue'
 import { apiFetch } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
 
-interface Sale { lineId:string; orderId:string; orderNumber:string; fulfilledAtUtc:string; customerId:string; customerName:string; warehouseId:string; warehouseName:string; productName:string; varietyName:string; batchCode:string|null; shipmentId:string|null; quantity:number; unitPrice:number; currency:string }
+interface Sale { lineId:string; orderId:string; orderNumber:string; fulfilledAtUtc:string; customerId:string; customerName:string; warehouseId:string; warehouseName:string; productName:string; varietyName:string; batchId:string; batchCode:string|null; shipmentId:string|null; quantity:number; unitPrice:number; currency:string }
 interface Row { sale:Sale; revenue:number; landedCostPerPackage:number|null; costOfGoods:number|null; grossProfit:number|null; grossMarginPercent:number|null; pendingReason:string|null }
 const auth=useAuthStore()
 const allowed=computed(()=>{const t=auth.me?.currentTenant;return t?.accessMode==='SuperAdmin'||t?.roles.includes('TenantOwner')||t?.roles.includes('Finance')})
@@ -28,7 +28,7 @@ const groups=computed(()=>{
   for(const row of visible.value){
     const s=row.sale
     const label=groupBy.value==='order'?s.orderNumber:groupBy.value==='batch'?[s.productName,s.varietyName,s.batchCode??'Unclassified'].join(' · '):groupBy.value==='shipment'?(s.shipmentId??'Unknown shipment'):groupBy.value==='warehouse'?s.warehouseName:s.customerName
-    const identity=groupBy.value==='order'?s.orderId:groupBy.value==='batch'?(s.shipmentId??'unknown')+'|'+label:groupBy.value==='shipment'?s.shipmentId:groupBy.value==='warehouse'?s.warehouseId:s.customerId
+    const identity=groupBy.value==='order'?s.orderId:groupBy.value==='batch'?s.batchId+'|'+s.varietyName+'|'+(s.shipmentId??'unknown'):groupBy.value==='shipment'?s.shipmentId:groupBy.value==='warehouse'?s.warehouseId:s.customerId
     const key=JSON.stringify([s.currency,identity])
     const g=map.get(key)
     if(g)g.rows.push(row);else map.set(key,{label,currency:s.currency,rows:[row]})
