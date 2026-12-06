@@ -110,7 +110,7 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
     public CustomerPayment RecordPayment(
         decimal amount,
         string reference,
-        DateTimeOffset paidAtUtc)
+        DateTimeOffset paidAtUtc, string? method = null, string? notes = null, Guid? recordedBy = null, DateTimeOffset? recordedAtUtc = null)
     {
         if (Status == InvoiceStatus.Void)
             throw new InvalidOperationException("A void invoice cannot accept payments.");
@@ -121,6 +121,11 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
         if (amount <= 0)
             throw new ArgumentOutOfRangeException(nameof(amount), "Payment must be greater than zero.");
 
+        if (decimal.Round(amount, 2) != amount) throw new InvalidOperationException("Payment must have at most two decimal places.");
+        if (string.IsNullOrWhiteSpace(reference) || reference.Trim().Length > 100) throw new InvalidOperationException("A valid payment reference is required.");
+        if (_payments.Any(p => string.Equals(p.Reference, reference.Trim(), StringComparison.OrdinalIgnoreCase))) throw new InvalidOperationException("Payment reference already recorded for this invoice.");
+        if (method is not null && method is not ("Cash" or "BankTransfer" or "UPI" or "Cheque" or "Other")) throw new InvalidOperationException("Invalid payment method.");
+        if (notes?.Length > 500) throw new InvalidOperationException("Notes cannot exceed 500 characters.");
         if (amount > OutstandingAmount)
             throw new InvalidOperationException("Payment exceeds the outstanding invoice amount.");
 
@@ -128,10 +133,10 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
             CustomerPaymentId.New(),
             new Money(amount, Currency),
             reference,
-            paidAtUtc);
+            paidAtUtc, method, notes, recordedBy, recordedAtUtc);
 
         _payments.Add(payment);
-        UpdatedAtUtc = paidAtUtc;
+        UpdatedAtUtc = recordedAtUtc ?? paidAtUtc;
 
         RecalculateStatus();
 
