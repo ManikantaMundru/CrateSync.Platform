@@ -1,3 +1,5 @@
+using CrateSync.Platform.Finance.Application.Profitability;
+using CrateSync.Platform.InboundLogistics.Application.Shipments.Costing;
 using CrateSync.Platform.Identity.Domain.Authorization;
 using CrateSync.Platform.Api.Authorization;
 using CrateSync.Platform.Api.Extensions;
@@ -26,6 +28,38 @@ public sealed class FinanceController(
     ICurrentTenantAccessService accessService)
     : ControllerBase
 {
+    [HttpGet("profitability")]
+    public async Task<IActionResult> GetProfitability([FromQuery] DateTimeOffset fromUtc, [FromQuery] DateTimeOffset toUtc,
+        [FromQuery] Guid? warehouseId, [FromQuery] Guid? customerId, CancellationToken cancellationToken)
+    {
+        if (!await accessService.HasPermissionAsync(TenantPermission.ViewMargins, cancellationToken))
+            return Forbid();
+        if (fromUtc == default || toUtc <= fromUtc || toUtc - fromUtc > TimeSpan.FromDays(366))
+            return BadRequest(new { title = "Select a valid reporting period of at most 366 days." });
+        var sales = await sender.Send(new SearchProfitabilityQuery(fromUtc, toUtc, warehouseId, customerId), cancellationToken);
+        var costs = new Dictionary<Guid, ShipmentCostingResponse?>();
+        var lines = new List<ProfitabilityLine>();
+        foreach (var sale in sales)
+        {
+            if (!sale.ShipmentId.HasValue)
+            {
+                lines.Add(ProfitabilityCalculator.Calculate(sale, null, null, "Original shipment batch could not be verified."));
+                continue;
+            }
+            var shipmentId = sale.ShipmentId.Value;
+            if (!costs.TryGetValue(shipmentId, out var costing))
+            {
+                var result = await sender.Send(new GetShipmentCostingQuery(shipmentId), cancellationToken);
+                costing = result.IsFailure ? null : result.Value;
+                costs[shipmentId] = costing;
+            }
+            var cost = costing?.Lines.SingleOrDefault(x => x.LineId == sale.BatchId);
+            lines.Add(ProfitabilityCalculator.Calculate(sale, cost?.EffectiveCostPerAcceptedPackage, costing?.Currency,
+                costing?.IsComplete == true ? null : "Shipment costing is incomplete or unavailable."));
+        }
+        return Ok(lines);
+    }
+
     [HttpGet("customer-invoices/{id:guid}")]
     public async Task<IActionResult> GetCustomerInvoice(
         Guid id,
