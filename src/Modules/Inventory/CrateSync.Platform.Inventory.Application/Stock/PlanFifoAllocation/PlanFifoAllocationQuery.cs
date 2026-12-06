@@ -5,7 +5,7 @@ using CrateSync.Platform.Inventory.Application.Stock.SearchStock;
 
 namespace CrateSync.Platform.Inventory.Application.Stock.PlanFifoAllocation;
 
-public sealed record PlanFifoAllocationQuery(Guid WarehouseId, Guid ProductVarietyId, string OriginCountry, int Quantity, decimal? PackWeightKg, int? FruitsPerPack, string Currency) : IQuery<FifoAllocationPlan>;
+public sealed record PlanFifoAllocationQuery(Guid WarehouseId, Guid ProductVarietyId, string OriginCountry, int Quantity, decimal? PackWeightKg, int? FruitsPerPack, string Currency, IReadOnlyCollection<Guid>? ExcludedBatchIds = null) : IQuery<FifoAllocationPlan>;
 public sealed record FifoAllocationLine(Guid BalanceId, Guid BatchId, string? BatchCode, DateTimeOffset OriginalReceivedAtUtc, int Quantity, decimal SellingPrice, string Currency);
 public sealed record FifoAllocationPlan(int Requested, int Allocated, int Shortfall, IReadOnlyCollection<FifoAllocationLine> Lines);
 
@@ -30,7 +30,7 @@ public static class FifoAllocationPlanner
         var lines = new List<FifoAllocationLine>();
         foreach (var row in rows.Where(x => x.WarehouseId == request.WarehouseId && x.ProductVarietyId == request.ProductVarietyId &&
             x.OriginCountry == request.OriginCountry.Trim().ToUpperInvariant() && x.PackWeightKg == request.PackWeightKg &&
-            x.FruitsPerPack == request.FruitsPerPack && x.BatchId != Guid.Empty && x.OriginalReceivedAtUtc.HasValue &&
+            x.FruitsPerPack == request.FruitsPerPack && x.BatchId != Guid.Empty && !string.IsNullOrWhiteSpace(x.BatchCode) && !(request.ExcludedBatchIds?.Contains(x.BatchId) ?? false) && x.OriginalReceivedAtUtc.HasValue &&
             x.Available > 0 && x.SellingPrice is > 0 && x.SellingCurrency == request.Currency.Trim().ToUpperInvariant())
             .OrderBy(x => x.OriginalReceivedAtUtc).ThenBy(x => x.BatchId).ThenBy(x => x.Id))
         {
