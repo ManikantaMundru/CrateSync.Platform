@@ -37,6 +37,8 @@ public sealed class SalesOrderLine : Entity<SalesOrderLineId>
     public Money UnitPrice { get; private set; }
     public decimal LineTotal => Quantity.Value * UnitPrice.Amount;
 
+    internal void ChangeQuantity(CrateQuantity quantity) => Quantity = quantity;
+
     internal void Update(CrateQuantity quantity, PackSize packSize, Money unitPrice)
     {
         if (BatchId != Guid.Empty) throw new InvalidOperationException("Remove and re-add a batch line to change its quantity or price.");
