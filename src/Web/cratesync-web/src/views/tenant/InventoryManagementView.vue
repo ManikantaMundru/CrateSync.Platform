@@ -939,6 +939,7 @@ onMounted(async () => {
           </section>
 
           <section v-if="detailTab === 'overview'" class="inventory-movement-section">
+            <p v-if="!selectedStock.batchCode" class="alert alert-warning py-2">Historical stock needs verified batch and packaging reconciliation before it can be selected for sales. Do not guess its batch or change quantities to work around this restriction.</p>
             <div class="section-heading"><div><h3>Stock age</h3><p>Original warehouse receipt, not harvest or expiry.</p></div></div>
             <strong>{{ ageLabel(selectedStock) }}</strong>
             <p>Original receipt: {{ selectedStock.originalReceivedAtUtc ? formatDateTime(selectedStock.originalReceivedAtUtc) : 'Unknown' }}</p>
