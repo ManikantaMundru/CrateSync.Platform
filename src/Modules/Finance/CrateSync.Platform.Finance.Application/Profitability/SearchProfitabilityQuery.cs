@@ -3,9 +3,14 @@ using CrateSync.Platform.BuildingBlocks.Application.Queries;
 
 namespace CrateSync.Platform.Finance.Application.Profitability;
 
-public sealed record SearchProfitabilityQuery(DateTimeOffset FromUtc, DateTimeOffset ToUtc, Guid? WarehouseId, Guid? CustomerId) : IQuery<IReadOnlyCollection<ProfitabilitySale>>;
-public sealed record ProfitabilitySale(Guid LineId, Guid OrderId, string OrderNumber, DateTimeOffset FulfilledAtUtc, Guid CustomerId, string CustomerName, Guid WarehouseId, string WarehouseName, Guid ProductVarietyId, string ProductName, string VarietyName, Guid BatchId, string? BatchCode, Guid? ShipmentId, int Quantity, decimal UnitPrice, string Currency);
-public sealed record ProfitabilityLine(ProfitabilitySale Sale, decimal Revenue, decimal? LandedCostPerPackage, decimal? CostOfGoods, decimal? GrossProfit, decimal? GrossMarginPercent, string? PendingReason);
+public sealed record SearchProfitabilityQuery(DateTimeOffset FromUtc, DateTimeOffset ToUtc, Guid? WarehouseId, Guid? CustomerId, string DateBasis = "Sales") : IQuery<IReadOnlyCollection<ProfitabilitySale>>;
+public sealed record ProfitabilitySale(Guid LineId, Guid OrderId, string OrderNumber, DateTimeOffset FulfilledAtUtc, Guid CustomerId, string CustomerName, Guid WarehouseId, string WarehouseName, Guid ProductVarietyId, string ProductName, string VarietyName, Guid BatchId, string? BatchCode, Guid? ShipmentId, int Quantity, decimal UnitPrice, string Currency, Guid? InvoiceId, string? InvoiceNumber, int? InvoiceStatus, string? InvoiceCurrency, decimal? InvoiceTotal, decimal AmountPaid, decimal PaidInPeriod, DateTimeOffset? FullyPaidAtUtc, decimal OrderTotal);
+public sealed record ProfitabilityLine(ProfitabilitySale Sale, decimal Revenue, decimal? LandedCostPerPackage, decimal? CostOfGoods, decimal? GrossProfit, decimal? GrossMarginPercent, string? PendingReason)
+{
+    public string CollectionStatus => ProfitabilityCalculator.CollectionStatus(Sale);
+    public decimal? CollectedGrossProfit => CollectionStatus == "Paid" ? GrossProfit : CollectionStatus == "ReconciliationRequired" ? null : 0m;
+    public decimal? PendingCollectionProfit => CollectionStatus is "Pending" or "Partial" ? GrossProfit : CollectionStatus == "Paid" ? 0m : null;
+}
 public interface IProfitabilityReadService
 {
     Task<IReadOnlyCollection<ProfitabilitySale>> SearchAsync(Guid tenantId, SearchProfitabilityQuery query, CancellationToken cancellationToken);
@@ -17,6 +22,20 @@ internal sealed class SearchProfitabilityQueryHandler(IProfitabilityReadService 
 }
 public static class ProfitabilityCalculator
 {
+    public static string CollectionStatus(ProfitabilitySale sale)
+    {
+        if (!sale.InvoiceId.HasValue) return "MissingInvoice";
+        if (sale.InvoiceStatus == 4) return "Void";
+        if (sale.InvoiceTotal is null || sale.InvoiceTotal <= 0 || sale.InvoiceTotal != sale.OrderTotal ||
+            !string.Equals(sale.Currency, sale.InvoiceCurrency, StringComparison.OrdinalIgnoreCase) ||
+            sale.AmountPaid < 0 || sale.AmountPaid > sale.InvoiceTotal)
+            return "ReconciliationRequired";
+        if (sale.InvoiceStatus == 3 && sale.AmountPaid == sale.InvoiceTotal && sale.FullyPaidAtUtc.HasValue) return "Paid";
+        if (sale.InvoiceStatus == 1 && sale.AmountPaid == 0) return "Pending";
+        if (sale.InvoiceStatus == 2 && sale.AmountPaid > 0 && sale.AmountPaid < sale.InvoiceTotal) return "Partial";
+        return "ReconciliationRequired";
+    }
+
     public static ProfitabilityLine Calculate(ProfitabilitySale sale, decimal? costPerPackage, string? costCurrency, string? pendingReason)
     {
         var revenue = sale.Quantity * sale.UnitPrice;
