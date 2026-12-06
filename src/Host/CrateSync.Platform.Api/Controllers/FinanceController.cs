@@ -31,13 +31,14 @@ public sealed class FinanceController(
 {
     [HttpGet("profitability")]
     public async Task<IActionResult> GetProfitability([FromQuery] DateTimeOffset fromUtc, [FromQuery] DateTimeOffset toUtc,
-        [FromQuery] Guid? warehouseId, [FromQuery] Guid? customerId, CancellationToken cancellationToken)
+        [FromQuery] Guid? warehouseId, [FromQuery] Guid? customerId, CancellationToken cancellationToken, [FromQuery] string dateBasis = "Sales")
     {
         if (!await accessService.HasPermissionAsync(TenantPermission.ViewMargins, cancellationToken))
             return Forbid();
         if (fromUtc == default || toUtc <= fromUtc || toUtc - fromUtc > TimeSpan.FromDays(366))
             return BadRequest(new { title = "Select a valid reporting period of at most 366 days." });
-        var sales = await sender.Send(new SearchProfitabilityQuery(fromUtc, toUtc, warehouseId, customerId), cancellationToken);
+        if (dateBasis is not ("Sales" or "Payments")) return BadRequest(new { title = "Invalid date basis." });
+        var sales = await sender.Send(new SearchProfitabilityQuery(fromUtc, toUtc, warehouseId, customerId, dateBasis), cancellationToken);
         var costs = new Dictionary<Guid, ShipmentCostingResponse?>();
         var lines = new List<ProfitabilityLine>();
         foreach (var sale in sales)
