@@ -118,6 +118,13 @@ public sealed class SalesOrder : AggregateRoot<SalesOrderId>
         return line;
     }
 
+    public void ChangeLineQuantity(SalesOrderLineId lineId, CrateQuantity quantity, DateTimeOffset occurredAtUtc)
+    {
+        EnsureDraft();
+        GetLine(lineId).ChangeQuantity(quantity);
+        UpdatedAtUtc = occurredAtUtc;
+    }
+
     public void UpdateLine(
         SalesOrderLineId lineId,
         CrateQuantity quantity,
@@ -140,7 +147,13 @@ public sealed class SalesOrder : AggregateRoot<SalesOrderId>
 
     public void Confirm(DateTimeOffset occurredAtUtc)
     {
-        if (Status == SalesOrderStatus.Confirmed) return;
+        if (Status == SalesOrderStatus.Confirmed)
+        {
+            ReservationFailureReason = null;
+            UpdatedAtUtc = occurredAtUtc;
+            RaiseDomainEvent(new SalesOrderConfirmedDomainEvent(Id, TenantId, occurredAtUtc));
+            return;
+        }
         if (Status != SalesOrderStatus.Draft)
             throw new InvalidOperationException("Only draft sales orders can be confirmed.");
         if (_lines.Count == 0)

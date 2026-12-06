@@ -184,6 +184,25 @@ public sealed class SalesOrderController(
             : NoContent();
     }
 
+    public sealed record ChangeQuantityRequest(int Quantity);
+
+    [HttpPatch("{id:guid}/lines/{lineId:guid}/quantity")]
+    public async Task<IActionResult> ChangeQuantity(Guid id, Guid lineId, [FromBody] ChangeQuantityRequest request, CancellationToken cancellationToken)
+    {
+        var order = await sender.Send(new GetSalesOrderQuery(id), cancellationToken);
+        if (order.IsFailure) return this.ToProblem(order.Error);
+        if (!await accessService.CanAdminWarehouseAsync(order.Value.WarehouseId, cancellationToken)) return Forbid();
+        if (request.Quantity <= 0) return BadRequest(new { title = "Quantity must be positive." });
+        if (order.Value.Status != "Draft") return Conflict(new { title = "Only draft orders can be edited." });
+        var line = order.Value.Lines.SingleOrDefault(x => x.Id == lineId);
+        if (line is null) return NotFound();
+        var stock = await sender.Send(new GetStockQuery(order.Value.WarehouseId, line.ProductVarietyId, line.OriginCountry, line.BatchId), cancellationToken);
+        if (stock.IsFailure) return this.ToProblem(stock.Error);
+        if (request.Quantity > stock.Value.Available) return Conflict(new { title = "Quantity exceeds available stock." });
+        var result = await sender.Send(new ChangeSalesLineQuantityCommand(id, lineId, request.Quantity), cancellationToken);
+        return result.IsFailure ? this.ToProblem(result.Error) : NoContent();
+    }
+
     [HttpDelete("{id:guid}/lines/{lineId:guid}")]
     public async Task<IActionResult> RemoveLine(
         Guid id,

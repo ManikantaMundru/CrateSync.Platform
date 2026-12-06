@@ -68,6 +68,18 @@ async function applyFifo(){
     await loadOrders();await selectOrder(o.id)
   })
 }
+const editingLine=ref<Line|null>(null), editedQuantity=ref<number|string>(1)
+const editAvailable=computed(()=>stock.value.find(s=>s.batchId===editingLine.value?.batchId && s.productVarietyId===editingLine.value?.productVarietyId && s.originCountry===editingLine.value?.originCountry)?.available)
+const validEdit=computed(()=>Number.isInteger(Number(editedQuantity.value)) && Number(editedQuantity.value)>0 && (editAvailable.value===undefined || Number(editedQuantity.value)<=editAvailable.value))
+function openEdit(line:Line){editingLine.value=line;editedQuantity.value=line.quantity;error.value=''}
+async function saveQuantity(){
+  const o=selected.value,l=editingLine.value
+  if(!o||!l||!validEdit.value||!canEdit.value)return
+  await run(async()=>{
+    await apiFetch(`/api/sales-orders/${o.id}/lines/${l.id}/quantity`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({quantity:Number(editedQuantity.value)})})
+    editingLine.value=null;await loadOrders();await selectOrder(o.id)
+  })
+}
 function openPicker(){pickerMode.value='manual';fifoKey.value='';fifoQuantity.value=1;fifoPlan.value=null;fifoSelection.value=null;stockId.value='';quantity.value=1;productSearch.value='';picker.value=true}
 function backToList(){if(busy.value)return;mobileDetail.value=false;creating.value=false;selected.value=null;picker.value=false}
 function badgeClass(v:string|number){return 'sales-status sales-status--'+status(v).toLowerCase()}
@@ -164,17 +176,17 @@ async function transition(operation:string){confirmCancel.value=false;const id=s
             <div><small>Customer</small><strong class="d-block">{{customerName(selected.customerId)}}</strong></div><div><small>Warehouse</small><strong class="d-block">{{warehouseName(selected.warehouseId)}}</strong></div>
           </section>
           <section v-else-if="detailTab==='Order lines'" class="sales-stack">
-            <div class="sales-row"><h3>Order lines ({{selected.lines.length}})</h3><CButton v-if="canEdit" color="primary" variant="outline" size="sm" :disabled="busy||!eligible.length" @click="openPicker">+ Add products</CButton></div>
+            <div class="sales-row"><h3>Order lines ({{selected.lines.length}})</h3><CButton v-if="canEdit" color="primary" variant="outline" size="sm" :disabled="busy" @click="openPicker">+ Add products</CButton></div>
             <div v-for="l in selected.lines" :key="l.id" class="sales-line">
               <div class="sales-row"><strong>{{stock.find(s=>s.productVarietyId===l.productVarietyId && s.batchId===l.batchId)?.varietyName || l.batchCode || 'Legacy batch'}}</strong><strong>{{money(l.lineTotal,l.currency)}}</strong></div>
               <small>{{l.batchCode || 'Legacy'}} · {{l.originCountry}} · {{l.fruitsPerPack != null ? l.fruitsPerPack+' fruits/pack' : l.packSize+' kg/pack'}}</small>
-              <div class="sales-row"><span>{{l.quantity}} × {{money(l.unitPrice,l.currency)}}</span><CButton v-if="canEdit" color="danger" variant="outline" size="sm" :disabled="busy" @click="removeLine(l)">Remove</CButton></div>
+              <div class="sales-row"><span>{{l.quantity}} × {{money(l.unitPrice,l.currency)}}</span><div v-if="canEdit" class="sales-actions"><CButton color="primary" variant="outline" size="sm" :disabled="busy" @click="openEdit(l)">Edit quantity</CButton><CButton color="danger" variant="outline" size="sm" :disabled="busy" @click="removeLine(l)">Remove</CButton></div></div>
             </div>
             <p v-if="!selected.lines.length" class="sales-empty">No products added yet.</p>
             <div v-if="canEdit && !eligible.length" class="alert alert-warning mb-0" role="status">
-              <strong>No eligible stock batches in this warehouse.</strong>
+              <strong>No additional eligible batches.</strong>
               <div v-if="!stock.length">No inventory positions were returned.</div>
-              <div v-else>{{stock.filter(s=>s.available>0 && (!s.batchCode || (s.fruitsPerPack==null && s.packWeightKg==null))).length}} available positions need batch reconciliation. {{stock.filter(s=>s.available>0 && (s.sellingPrice==null || s.sellingPrice<=0 || !s.sellingCurrency)).length}} need selling prices. Other stock may already be on the order or use another currency.</div>
+              <div v-else>{{stock.filter(s=>s.available>0 && (!s.batchCode || (s.fruitsPerPack==null && s.packWeightKg==null))).length}} available positions need batch reconciliation. {{stock.filter(s=>s.available>0 && (s.sellingPrice==null || s.sellingPrice<=0 || !s.sellingCurrency)).length}} need selling prices. Batches already on the order can be increased using Edit quantity. Other stock may use another currency.</div>
               <router-link :to="{name:'inventory',params:{tenantId:tenant?.tenantId}}">Review warehouse inventory</router-link>
             </div>
           </section>
@@ -182,6 +194,7 @@ async function transition(operation:string){confirmCancel.value=false;const id=s
           <footer class="sales-stack sales-footer"><div class="sales-row"><span>Order total</span><strong class="sales-total">{{money(selected.totalAmount,selected.currency)}}</strong></div>
             <div v-if="canAdmin(selected.warehouseId)" class="sales-actions">
               <CButton v-if="status(selected.status)==='Draft'" color="primary" :disabled="busy||!selected.lines.length" @click="transition('confirm')">Confirm &amp; reserve</CButton>
+              <CButton v-if="status(selected.status)==='Confirmed'" color="primary" :disabled="busy" @click="transition('confirm')">Retry reservation</CButton>
               <CButton v-if="status(selected.status)==='Allocated'" color="primary" :disabled="busy" @click="transition('dispatch')">Dispatch order</CButton>
               <CButton v-if="status(selected.status)==='Dispatched'" color="success" :disabled="busy" @click="transition('fulfil')">Complete order</CButton>
               <CButton v-if="['Draft','Confirmed','Allocated'].includes(status(selected.status))" color="danger" variant="outline" :disabled="busy" @click="confirmCancel=true">Cancel order</CButton>
@@ -225,6 +238,17 @@ async function transition(operation:string){confirmCancel.value=false;const id=s
         </template>
       </CModalBody>
       <CModalFooter><CButton color="secondary" variant="outline" :disabled="busy" @click="picker=false">Back</CButton><CButton v-if="pickerMode==='manual'" color="primary" :disabled="busy||!validQuantity" @click="addLine">Add to order</CButton><CButton v-else color="primary" :disabled="busy||!fifoPlan||fifoPlan.shortfall!==0||!fifoPlan.lines.length" @click="applyFifo">Add allocated batches</CButton></CModalFooter>
+    </CModal>
+    <CModal :visible="!!editingLine" @close="!busy && (editingLine=null)">
+      <CModalHeader><CModalTitle>Edit quantity</CModalTitle></CModalHeader>
+      <CModalBody v-if="editingLine" class="sales-stack">
+        <strong>{{editingLine.batchCode || 'Legacy batch'}}</strong>
+        <div v-if="error" class="status-message status-error" role="alert">{{error}}</div>
+        <small>Original selling price: {{money(editingLine.unitPrice,editingLine.currency)}} / package</small>
+        <label class="form-field"><span>Packages{{editAvailable!==undefined?' (max '+editAvailable+')':''}}</span><input v-model.number="editedQuantity" type="number" min="1" :max="editAvailable" step="1" class="form-control" :disabled="busy"></label>
+        <div class="sales-row"><strong>Line total</strong><strong>{{validEdit?money(Number(editedQuantity)*editingLine.unitPrice,editingLine.currency):'—'}}</strong></div>
+      </CModalBody>
+      <CModalFooter><CButton color="secondary" variant="outline" :disabled="busy" @click="editingLine=null">Cancel</CButton><CButton color="primary" :disabled="busy||!validEdit" @click="saveQuantity">Save quantity</CButton></CModalFooter>
     </CModal>
     <CModal :visible="confirmCancel" @close="confirmCancel=false"><CModalHeader><CModalTitle>Cancel order?</CModalTitle></CModalHeader><CModalBody>This cancels the order and releases any existing reservation. Continue?</CModalBody><CModalFooter><CButton color="secondary" variant="outline" @click="confirmCancel=false">Keep order</CButton><CButton color="danger" :disabled="busy" @click="transition('cancel')">Cancel order</CButton></CModalFooter></CModal>
   </section>
