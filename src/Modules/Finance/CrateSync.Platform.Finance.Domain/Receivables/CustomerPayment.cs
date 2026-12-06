@@ -15,7 +15,7 @@ public sealed class CustomerPayment : Entity<CustomerPaymentId>
         CustomerPaymentId id,
         Money amount,
         string reference,
-        DateTimeOffset paidAtUtc)
+        DateTimeOffset paidAtUtc, string? method = null, string? notes = null, Guid? recordedBy = null, DateTimeOffset? recordedAtUtc = null)
         : base(id)
     {
         if (amount.Amount <= 0)
@@ -27,9 +27,17 @@ public sealed class CustomerPayment : Entity<CustomerPaymentId>
         Amount = amount;
         Reference = reference.Trim();
         PaidAtUtc = paidAtUtc;
+        Method = method;
+        Notes = notes;
+        RecordedBy = recordedBy;
+        RecordedAtUtc = recordedAtUtc;
     }
 
     public Money Amount { get; private set; }
     public string Reference { get; private set; }
+    public string? Method { get; private set; }
+    public string? Notes { get; private set; }
+    public Guid? RecordedBy { get; private set; }
+    public DateTimeOffset? RecordedAtUtc { get; private set; }
     public DateTimeOffset PaidAtUtc { get; private set; }
 }

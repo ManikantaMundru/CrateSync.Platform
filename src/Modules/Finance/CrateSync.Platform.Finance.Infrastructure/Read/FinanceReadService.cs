@@ -57,7 +57,7 @@ internal sealed class FinanceReadService(
                 Id,
                 Amount,
                 Reference,
-                PaidAtUtc
+                PaidAtUtc, Method, Notes, RecordedBy, RecordedAtUtc
             FROM finance.CustomerPayments
             WHERE CustomerInvoiceId = @InvoiceId
             ORDER BY PaidAtUtc;

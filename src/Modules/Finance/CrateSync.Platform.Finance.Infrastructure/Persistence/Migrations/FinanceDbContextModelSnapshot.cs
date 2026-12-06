@@ -172,6 +172,8 @@ namespace CrateSync.Platform.Finance.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("VoidAtUtc")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<byte[]>("RowVersion").IsConcurrencyToken().IsRequired().ValueGeneratedOnAddOrUpdate().HasColumnType("rowversion");
+
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId", "CustomerId");
@@ -231,6 +233,11 @@ namespace CrateSync.Platform.Finance.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Method").HasMaxLength(20).HasColumnType("nvarchar(20)");
+                    b.Property<string>("Notes").HasMaxLength(500).HasColumnType("nvarchar(500)");
+                    b.Property<Guid?>("RecordedBy").HasColumnType("uniqueidentifier");
+                    b.Property<DateTimeOffset?>("RecordedAtUtc").HasColumnType("datetimeoffset");
 
                     b.HasKey("Id");
 
