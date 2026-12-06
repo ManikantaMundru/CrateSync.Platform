@@ -157,19 +157,12 @@ export const router = createRouter({
           component: () => import('@/views/tenant/SalesManagementView.vue'),
           meta: { requiresTenant: true, title: 'Sales' },
         },
-        ...[
-          ['finance', 'Finance'],
-        ].map(([path, title]) => ({
-          path: `tenant/:tenantId/${path}`,
-          component: () =>
-            import(
-              '@/views/tenant/ModulePlaceholderView.vue'
-            ),
-          meta: {
-            requiresTenant: true,
-            title,
-          },
-        })),
+        {
+          path: 'tenant/:tenantId/finance',
+          name: 'finance',
+          component: () => import('@/views/tenant/FinanceManagementView.vue'),
+          meta: { requiresTenant: true, title: 'Finance' },
+        },
       ],
     },
   ],
