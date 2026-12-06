@@ -24,7 +24,7 @@ internal sealed class CreateSupplierInvoiceCommandValidator
                     .GreaterThan(0);
 
                 line.RuleFor(x => x.UnitCost)
-                    .GreaterThanOrEqualTo(0);
+                    .GreaterThanOrEqualTo(0).Must(x => decimal.Round(x, 2) == x).WithMessage("Unit cost must have at most two decimal places.");
             });
     }
 }

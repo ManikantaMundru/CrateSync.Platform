@@ -29,10 +29,13 @@ internal sealed class RecordSupplierPaymentCommandHandler(
 
         try
         {
+            var now = timeProvider.GetUtcNow();
+            var paidAt = request.PaidAtUtc ?? now;
+            if (paidAt > now || paidAt < invoice.InvoiceDateUtc) return Result<Guid>.Failure(FinanceErrors.Conflict("Finance.InvalidSupplierPayment", "Payment date must be between invoice date and now."));
             var payment = invoice.RecordPayment(
                 request.Amount,
                 request.Reference,
-                timeProvider.GetUtcNow());
+                paidAt, request.Method, request.Notes, request.RecordedBy, now);
 
             await unitOfWork.SaveChangesAsync(cancellationToken);
 
