@@ -17,7 +17,8 @@ const rows=ref<Row[]>([]), busy=ref(false), error=ref(''), warehouse=ref(''), cu
 const groupBy=ref<'order'|'batch'|'shipment'|'warehouse'|'customer'>('batch')
 const loaded=ref(false)
 const dateBasis=ref('Sales'), appliedBasis=ref('Sales'), appliedFrom=ref(''), appliedTo=ref(''), collectionFilter=ref('')
-const statusLabel=(s:string)=>({Paid:'Fully paid',Partial:'Partially paid',Pending:'Unpaid',MissingInvoice:'Missing invoice',Void:'Void invoice',ReconciliationRequired:'Needs reconciliation'}[s]??s)
+const statusLabels:Record<string,string>={Paid:'Fully paid',Partial:'Partially paid',Pending:'Unpaid',MissingInvoice:'Missing invoice',Void:'Void invoice',ReconciliationRequired:'Needs reconciliation'}
+const statusLabel=(s:string)=>statusLabels[s]??s
 const settledInPeriod=(r:Row)=>r.collectionStatus==='Paid' && !!r.sale.fullyPaidAtUtc && +new Date(r.sale.fullyPaidAtUtc)>=+new Date(appliedFrom.value) && +new Date(r.sale.fullyPaidAtUtc)<+new Date(appliedTo.value)
 const options=(key:'warehouseName'|'customerName'|'currency')=>[...new Set(rows.value.map(r=>r.sale[key]))].sort()
 const visible=computed(()=>rows.value.filter(r=>(!warehouse.value||r.sale.warehouseName===warehouse.value)&&(!customer.value||r.sale.customerName===customer.value)&&(!currency.value||r.sale.currency===currency.value)&&(!pendingOnly.value||!!r.pendingReason)&&(!collectionFilter.value||r.collectionStatus===collectionFilter.value)&&[r.sale.orderNumber,r.sale.productName,r.sale.varietyName,r.sale.batchCode,r.sale.customerName].join(' ').toLowerCase().includes(search.value.trim().toLowerCase())))
