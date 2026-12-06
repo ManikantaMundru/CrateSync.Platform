@@ -82,6 +82,16 @@ async function transition(operation:string){const id=selected.value?.id;if(!id)r
           <h4>Order lines</h4>
           <div v-for="l in selected.lines" :key="l.id" class="border rounded p-2 mb-2"><strong>{{l.batchCode || 'Legacy'}} · {{l.originCountry}}</strong><div>{{l.fruitsPerPack != null ? l.fruitsPerPack+' fruits/pack' : l.packSize+' kg/pack'}} · {{l.quantity}} packages</div><div>{{money(l.unitPrice,l.currency)}} / package · {{money(l.lineTotal,l.currency)}}</div><CButton v-if="status(selected.status)==='Draft' && canAdmin(selected.warehouseId)" size="sm" color="danger" variant="outline" :disabled="busy" @click="removeLine(l)">Remove</CButton></div>
           <template v-if="status(selected.status)==='Draft' && canAdmin(selected.warehouseId)">
+            <div v-if="!eligible.length" class="alert alert-warning py-2" role="status">
+              <strong>No eligible stock batches in this warehouse.</strong>
+              <div v-if="!stock.length">No inventory positions were returned.</div>
+              <div v-else>
+                {{ stock.filter(s=>s.available>0 && (!s.batchCode || (s.fruitsPerPack==null && s.packWeightKg==null))).length }} available stock positions need batch/packaging reconciliation.
+                {{ stock.filter(s=>s.available>0 && (s.sellingPrice==null || s.sellingPrice<=0 || !s.sellingCurrency)).length }} available positions need selling prices.
+                Other positions may already be on this order or use a different currency.
+              </div>
+              <router-link :to="'/tenant/'+tenant?.tenantId+'/inventory'">Review warehouse inventory</router-link>
+            </div>
             <label class="form-field">Available priced batch (oldest known first)<select v-model="stockId" class="form-select"><option value="">Select batch</option><option v-for="s in eligible" :key="s.id" :value="s.id">{{s.productName}} / {{s.varietyName}} · {{s.batchCode}} · {{s.originCountry}} · {{s.fruitsPerPack ?? s.packWeightKg}} {{s.fruitsPerPack != null?'fruits':'kg'}} · {{s.available}} available · {{money(s.sellingPrice!,s.sellingCurrency)}}</option></select></label>
             <label class="form-field">Packages<input v-model.number="quantity" type="number" min="1" :max="chosen?.available" step="1" class="form-control"></label>
             <CButton size="sm" :disabled="busy||!chosen||Number(quantity)<=0||Number(quantity)>(chosen?.available??0)" @click="addLine">Add batch</CButton>
