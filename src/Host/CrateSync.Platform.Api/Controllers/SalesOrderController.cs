@@ -1,3 +1,4 @@
+using CrateSync.Platform.Inventory.Application.Stock.PlanFifoAllocation;
 using CrateSync.Platform.Inventory.Application.Stock.GetStock;
 using CrateSync.Platform.Api.Authorization;
 using CrateSync.Platform.Api.Extensions;
@@ -110,6 +111,48 @@ public sealed class SalesOrderController(
             row.PackWeightKg ?? (decimal)row.FruitsPerPack!.Value, row.SellingPrice.Value, row.SellingCurrency, row.OriginCountry, row.BatchId, row.BatchCode, row.FruitsPerPack), cancellationToken);
         return result.IsFailure ? this.ToProblem(result.Error) : StatusCode(201, result.Value);
     }
+
+    public sealed record FifoOrderRequest(Guid ProductVarietyId, string OriginCountry, int Quantity, decimal? PackWeightKg, int? FruitsPerPack, string Currency);
+    public sealed record ApplyFifoOrderRequest(FifoOrderRequest Selection, IReadOnlyCollection<FifoAllocationLine> ExpectedLines);
+
+    [HttpPost("{id:guid}/fifo-preview")]
+    public async Task<IActionResult> PreviewFifo(Guid id, [FromBody] FifoOrderRequest request, CancellationToken cancellationToken)
+    {
+        var order = await sender.Send(new GetSalesOrderQuery(id), cancellationToken);
+        if (order.IsFailure) return this.ToProblem(order.Error);
+        if (!await accessService.CanAdminWarehouseAsync(order.Value.WarehouseId, cancellationToken)) return Forbid();
+        if (!ValidFifo(request)) return BadRequest(new { title = "Invalid FIFO selection." });
+        if (order.Value.Status != "Draft" || (order.Value.Currency is not null && order.Value.Currency != request.Currency.Trim().ToUpperInvariant()))
+            return Conflict(new { title = "FIFO requires a draft order with matching currency." });
+        return Ok(await sender.Send(BuildFifoQuery(order.Value, request), cancellationToken));
+    }
+
+    [HttpPost("{id:guid}/fifo-lines")]
+    public async Task<IActionResult> ApplyFifo(Guid id, [FromBody] ApplyFifoOrderRequest request, CancellationToken cancellationToken)
+    {
+        var order = await sender.Send(new GetSalesOrderQuery(id), cancellationToken);
+        if (order.IsFailure) return this.ToProblem(order.Error);
+        if (!await accessService.CanAdminWarehouseAsync(order.Value.WarehouseId, cancellationToken)) return Forbid();
+        if (request.Selection is null || !ValidFifo(request.Selection) || request.ExpectedLines is null) return BadRequest(new { title = "Invalid FIFO selection." });
+        var selection = request.Selection;
+        if (order.Value.Status != "Draft" || (order.Value.Currency is not null && order.Value.Currency != selection.Currency.Trim().ToUpperInvariant()))
+            return Conflict(new { title = "FIFO requires a draft order with matching currency." });
+        var plan = await sender.Send(BuildFifoQuery(order.Value, selection), cancellationToken);
+        if (plan.Shortfall != 0 || !plan.Lines.SequenceEqual(request.ExpectedLines))
+            return Conflict(new { title = "Availability or selling prices changed, or stock is insufficient. Preview allocation again." });
+        var lines = plan.Lines.Select(x => new FifoSalesLine(x.BatchId, x.BatchCode!, x.Quantity, selection.PackWeightKg ?? (decimal)selection.FruitsPerPack!.Value, selection.FruitsPerPack, x.SellingPrice)).ToArray();
+        var result = await sender.Send(new AddFifoLinesCommand(id, order.Value.WarehouseId, selection.ProductVarietyId, selection.OriginCountry.Trim().ToUpperInvariant(), selection.Currency.Trim().ToUpperInvariant(), lines), cancellationToken);
+        return result.IsFailure ? this.ToProblem(result.Error) : NoContent();
+    }
+
+    private static bool ValidFifo(FifoOrderRequest r) => r.ProductVarietyId != Guid.Empty && r.Quantity > 0 &&
+        !string.IsNullOrWhiteSpace(r.OriginCountry) && r.OriginCountry.Trim().Length == 2 &&
+        !string.IsNullOrWhiteSpace(r.Currency) && r.Currency.Trim().Length == 3 &&
+        r.PackWeightKg.HasValue != r.FruitsPerPack.HasValue && r.PackWeightKg is not <= 0 && r.FruitsPerPack is not <= 0;
+
+    private static PlanFifoAllocationQuery BuildFifoQuery(SalesOrderResponse order, FifoOrderRequest request) =>
+        new(order.WarehouseId, request.ProductVarietyId, request.OriginCountry, request.Quantity, request.PackWeightKg, request.FruitsPerPack, request.Currency,
+            order.Lines.Where(l => l.ProductVarietyId == request.ProductVarietyId && l.OriginCountry == request.OriginCountry.Trim().ToUpperInvariant()).Select(l => l.BatchId).ToArray());
 
     [HttpPut("{id:guid}/lines/{lineId:guid}")]
     public async Task<IActionResult> UpdateLine(

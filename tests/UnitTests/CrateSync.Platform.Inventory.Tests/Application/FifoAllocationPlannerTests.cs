@@ -22,5 +22,9 @@ public sealed class FifoAllocationPlannerTests
         plan.Lines.Select(x => x.BatchCode).ShouldBe(new[] { "old", "new" });
         plan.Allocated.ShouldBe(90);
         plan.Shortfall.ShouldBe(10);
+        var excluded = FifoAllocationPlanner.Plan(new(warehouse,variety,"ZA",100,null,100,"INR",new[] { rows[1].BatchId }), rows);
+        excluded.Lines.Select(x => x.BatchCode).ShouldBe(new[] { "new" });
+        excluded.Allocated.ShouldBe(60);
+        excluded.Shortfall.ShouldBe(40);
     }
 }
