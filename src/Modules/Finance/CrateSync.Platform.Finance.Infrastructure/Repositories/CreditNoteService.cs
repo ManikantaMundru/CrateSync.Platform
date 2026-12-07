@@ -91,7 +91,7 @@ internal sealed class CreditNoteService(FinanceDbContext db, TimeProvider clock)
                 """, new { OrderId = invoice.SalesOrderId }, sqlTx, cancellationToken: ct));
             if (originalTotal != invoice.TotalAmount)
                 return Conflict("Original sale and invoice totals differ. Reconcile before issuing credit.");
-            if (command.ReturnedQuantity > 0 && command.Amount>command.ReturnedQuantity * sale.UnitPrice)
+            if (command.ReturnedQuantity > 0 && command.Amount > command.ReturnedQuantity * sale.UnitPrice)
                 return Conflict("Credit exceeds the original selling value of returned packages.");
             var now = clock.GetUtcNow();
             var note = new CustomerCreditNote(
@@ -204,12 +204,12 @@ internal sealed class CreditNoteService(FinanceDbContext db, TimeProvider clock)
             db.ChangeTracker.Clear();
             return Conflict("Invoice changed. Refresh and retry.");
         }
-        catch (SqlException ex) when(ex.Number is 1205 or 1222 or 2601 or 2627)
+        catch (SqlException ex) when (ex.Number is 1205 or 1222 or 2601 or 2627)
         {
             db.ChangeTracker.Clear();
             return Conflict("Credit note conflict. Refresh and retry.");
         }
-        catch (DbUpdateException ex) when(ex.InnerException is SqlException sql
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException sql
             && sql.Number is 1205 or 1222 or 2601 or 2627)
         {
             db.ChangeTracker.Clear();
