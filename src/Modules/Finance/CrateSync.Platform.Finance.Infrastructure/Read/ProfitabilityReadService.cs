@@ -6,7 +6,11 @@ namespace CrateSync.Platform.Finance.Infrastructure.Read;
 
 internal sealed class ProfitabilityReadService(ISqlConnectionFactory connectionFactory) : IProfitabilityReadService
 {
-    public async Task<IReadOnlyCollection<ProfitabilitySale>> SearchAsync(Guid tenantId, SearchProfitabilityQuery query, CancellationToken cancellationToken)
+    public async Task<IReadOnlyCollection<ProfitabilitySale>> SearchAsync(
+        Guid tenantId,
+        SearchProfitabilityQuery query,
+        CancellationToken cancellationToken
+    )
     {
         const string sql = """
             SELECT l.Id AS LineId, o.Id AS OrderId, o.OrderNumber, o.FulfilledAtUtc,
@@ -54,6 +58,14 @@ internal sealed class ProfitabilityReadService(ISqlConnectionFactory connectionF
             """;
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken);
         return (await connection.QueryAsync<ProfitabilitySale>(new CommandDefinition(sql,
-            new { TenantId=tenantId, query.FromUtc, query.ToUtc, query.WarehouseId, query.CustomerId, query.DateBasis }, cancellationToken: cancellationToken))).AsList();
+            new
+            {
+                TenantId = tenantId,
+                query.FromUtc,
+                query.ToUtc,
+                query.WarehouseId,
+                query.CustomerId,
+                query.DateBasis
+            }, cancellationToken: cancellationToken))).AsList();
     }
 }
