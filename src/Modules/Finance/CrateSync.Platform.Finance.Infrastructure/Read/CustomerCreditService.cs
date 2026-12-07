@@ -47,8 +47,14 @@ internal sealed class CustomerCreditService(ISqlConnectionFactory connectionFact
     {
         await using var connection = await connectionFactory.OpenConnectionAsync(ct);
         return await connection.QuerySingleOrDefaultAsync<CreditExposure>(new CommandDefinition(ExposureSql,
-            new { TenantId=tenantId, CustomerId=customerId, Currency=currency, ExcludedOrderId=excludedOrderId }, cancellationToken:ct))
-            ?? new CreditExposure(customerId,currency,null,0,0);
+            new
+            {
+                TenantId = tenantId,
+                CustomerId = customerId,
+                Currency = currency,
+                ExcludedOrderId = excludedOrderId
+            }, cancellationToken: ct))
+            ?? new CreditExposure(customerId, currency, null, 0, 0);
     }
 
     public async Task<CreditReport> ReportAsync(Guid tenantId, DateTimeOffset now, CancellationToken ct)
@@ -76,30 +82,53 @@ internal sealed class CustomerCreditService(ISqlConnectionFactory connectionFact
             """;
         await using var connection = await connectionFactory.OpenConnectionAsync(ct);
         using var result = await connection.QueryMultipleAsync(new CommandDefinition(sql,
-            new { TenantId=tenantId, Now=now, CustomerId=(Guid?)null, Currency=(string?)null, ExcludedOrderId=Guid.Empty }, cancellationToken:ct));
+            new
+            {
+                TenantId = tenantId,
+                Now = now,
+                CustomerId = (Guid?)null,
+                Currency = (string?)null,
+                ExcludedOrderId = Guid.Empty
+            }, cancellationToken: ct));
         var policies = (await result.ReadAsync<CreditPolicy>()).AsList();
         var exposure = (await result.ReadAsync<CreditExposure>()).AsList();
         var invoices = (await result.ReadAsync<AgedInvoice>()).AsList();
         var overrides = (await result.ReadAsync<CreditOverrideAuditRow>()).AsList();
-        return new(policies,exposure,invoices,overrides);
+        return new(policies, exposure, invoices, overrides);
     }
 
     public Task<int?> GetTermsAsync(Guid tenantId, Guid customerId, string currency, CancellationToken ct) =>
         db.Set<CustomerCreditPolicy>().AsNoTracking()
-            .Where(p=>p.TenantId==tenantId && p.CustomerId==customerId && p.Currency==currency)
-            .Select(p=>(int?)p.PaymentTermsDays).SingleOrDefaultAsync(ct);
+            .Where(p => p.TenantId == tenantId && p.CustomerId == customerId && p.Currency == currency)
+            .Select(p => (int?)p.PaymentTermsDays).SingleOrDefaultAsync(ct);
 
     public async Task<bool> SetAsync(Guid tenantId, SetCreditPolicyCommand command, DateTimeOffset now, CancellationToken ct)
     {
         await using var connection = await connectionFactory.OpenConnectionAsync(ct);
         var exists = await connection.ExecuteScalarAsync<int>(new CommandDefinition(
             "SELECT COUNT(*) FROM partners.Customers WHERE TenantId=@TenantId AND Id=@CustomerId",
-            new { TenantId=tenantId,command.CustomerId }, cancellationToken:ct));
-        if (exists==0) return false;
-        var policies=db.Set<CustomerCreditPolicy>();
-        var policy=await policies.SingleOrDefaultAsync(p=>p.TenantId==tenantId&&p.CustomerId==command.CustomerId&&p.Currency==command.Currency,ct);
-        if(policy is null) policies.Add(new CustomerCreditPolicy(tenantId,command.CustomerId,command.Currency,command.CreditLimit,command.PaymentTermsDays,now,command.Actor));
-        else policy.Update(command.CreditLimit,command.PaymentTermsDays,now,command.Actor);
+            new { TenantId = tenantId, command.CustomerId }, cancellationToken: ct));
+        if (exists == 0)
+            return false;
+        var policies = db.Set<CustomerCreditPolicy>();
+        var policy = await policies
+            .SingleOrDefaultAsync(
+            p => p.TenantId == tenantId
+            && p.CustomerId == command.CustomerId
+            && p.Currency == command.Currency,
+            ct
+        );
+        if (policy is null)
+            policies.Add(new CustomerCreditPolicy(
+                tenantId,
+                command.CustomerId,
+                command.Currency,
+                command.CreditLimit,
+                command.PaymentTermsDays,
+                now,
+                command.Actor
+            ));
+        else policy.Update(command.CreditLimit, command.PaymentTermsDays, now, command.Actor);
         await db.SaveChangesAsync(ct);
         return true;
     }
