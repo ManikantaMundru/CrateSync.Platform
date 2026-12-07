@@ -3,4 +3,4 @@ using CrateSync.Platform.BuildingBlocks.Application.Common;
 
 namespace CrateSync.Platform.Sales.Application.Orders.ConfirmOrder;
 
-public sealed record ConfirmSalesOrderCommand(Guid SalesOrderId) : ICommand<Result>;
+public sealed record ConfirmSalesOrderCommand(Guid SalesOrderId, Guid? OverrideActor = null, string? OverrideReason = null, decimal? ApprovedOrderTotal = null, string? ApprovedCurrency = null, DateTimeOffset? ApprovedOrderUpdatedAtUtc = null) : ICommand<Result>;

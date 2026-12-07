@@ -1,3 +1,4 @@
+using CrateSync.Platform.Finance.Application.Credit;
 using CrateSync.Platform.Finance.Application.CashFlow;
 using CrateSync.Platform.Finance.Application.Profitability;
 using CrateSync.Platform.Finance.Application.Abstractions;
@@ -46,6 +47,7 @@ public static class DependencyInjection
 
         services.AddScoped<IProfitabilityReadService, ProfitabilityReadService>();
         services.AddScoped<ICashFlowReadService, CashFlowReadService>();
+        services.AddScoped<ICustomerCreditService, CustomerCreditService>();
         return services;
     }
 }
