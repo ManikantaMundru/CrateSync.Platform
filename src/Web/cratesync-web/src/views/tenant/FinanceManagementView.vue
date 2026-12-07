@@ -8,7 +8,7 @@ import { CButton } from '@coreui/vue'
 import { apiFetch } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
 
-interface Sale { lineId:string; orderId:string; orderNumber:string; fulfilledAtUtc:string; customerId:string; customerName:string; warehouseId:string; warehouseName:string; productName:string; varietyName:string; batchId:string; batchCode:string|null; shipmentId:string|null; quantity:number; unitPrice:number; currency:string; invoiceId:string|null; invoiceNumber:string|null; invoiceTotal:number|null; invoiceCurrency:string|null; amountPaid:number; paidInPeriod:number; fullyPaidAtUtc:string|null; orderTotal:number }
+interface Sale { lineId:string; orderId:string; orderNumber:string; fulfilledAtUtc:string; customerId:string; customerName:string; warehouseId:string; warehouseName:string; productName:string; varietyName:string; batchId:string; batchCode:string|null; shipmentId:string|null; quantity:number; unitPrice:number; currency:string; invoiceId:string|null; invoiceNumber:string|null; invoiceTotal:number|null; invoiceCurrency:string|null; amountPaid:number; paidInPeriod:number; fullyPaidAtUtc:string|null; orderTotal:number;invoiceCredits:number;lineCredits:number;restockedQuantity:number;netInvoiceTotal:number }
 interface Row { sale:Sale; revenue:number; landedCostPerPackage:number|null; costOfGoods:number|null; grossProfit:number|null; grossMarginPercent:number|null; pendingReason:string|null; collectionStatus:string; collectedGrossProfit:number|null; pendingCollectionProfit:number|null }
 const section=ref<'profitability'|'invoices'|'suppliers'|'cashflow'|'credit'>('invoices')
 const auth=useAuthStore()
@@ -40,13 +40,13 @@ const totals=computed(()=>[...new Set(visible.value.map(r=>r.sale.currency))].ma
 const invoiceTotals=computed(()=>{
   const orders=new Map<string,Row>()
   for(const r of visible.value)orders.set(r.sale.orderId,r)
-  const result=new Map<string,{currency:string;invoiced:number;received:number;inPeriod:number;outstanding:number;exceptions:number;paid:number;partial:number;pending:number}>()
+  const result=new Map<string,{currency:string;invoiced:number;received:number;inPeriod:number;outstanding:number;credits:number;refund:number;exceptions:number;paid:number;partial:number;pending:number}>()
   for(const r of orders.values()){
     const s=r.sale,c=s.currency
     let t=result.get(c)
-    if(!t){t={currency:c,invoiced:0,received:0,inPeriod:0,outstanding:0,exceptions:0,paid:0,partial:0,pending:0};result.set(c,t)}
+    if(!t){t={currency:c,invoiced:0,received:0,inPeriod:0,outstanding:0,credits:0,refund:0,exceptions:0,paid:0,partial:0,pending:0};result.set(c,t)}
     if(!['Paid','Pending','Partial'].includes(r.collectionStatus)){t.exceptions++;continue}
-    t.invoiced+=s.invoiceTotal??0;t.received+=s.amountPaid;t.inPeriod+=s.paidInPeriod;t.outstanding+=(s.invoiceTotal??0)-s.amountPaid
+    t.invoiced+=s.netInvoiceTotal;t.received+=s.amountPaid;t.inPeriod+=s.paidInPeriod;t.outstanding+=Math.max(0,s.netInvoiceTotal-s.amountPaid);t.credits+=s.invoiceCredits;t.refund+=Math.max(0,s.amountPaid-s.netInvoiceTotal)
     if(r.collectionStatus==='Paid')t.paid++;else if(r.collectionStatus==='Partial')t.partial++;else t.pending++
   }
   return [...result.values()]
@@ -88,10 +88,10 @@ function openProfitability(){section.value='profitability';void load()}
     <CashFlowPanel v-else-if="section==='cashflow'"/>
     <CustomerCreditPanel v-else-if="section==='credit'"/>
     <template v-else>
-    <div class="page-heading catalog-page-heading"><div><p class="eyebrow catalog-page-eyebrow">Finance</p><h1>Sales profitability</h1><p>Expected gross profit and profit on fully settled customer invoices.</p></div></div>
+    <div class="page-heading catalog-page-heading"><div><p class="eyebrow catalog-page-eyebrow">Finance</p><h1>Sales profitability</h1><p>Expected gross profit and profit on fully settled customer invoices, adjusted for issued credits and restored stock.</p></div></div>
     <div class="finance-panel finance-stack">
       <div class="finance-filters">
-        <label class="form-field"><span>Date basis</span><select v-model="dateBasis" class="form-select" :disabled="busy"><option value="Sales">Sale fulfilment date</option><option value="Payments">Payment received date</option></select></label>
+        <label class="form-field"><span>Date basis</span><select v-model="dateBasis" class="form-select" :disabled="busy"><option value="Sales">Sale fulfilment date</option><option value="Payments">Payment / credit activity date</option></select></label>
         <label class="form-field"><span>From</span><input v-model="from" type="date" class="form-control" :disabled="busy"></label>
         <label class="form-field"><span>Through (inclusive)</span><input v-model="to" type="date" class="form-control" :disabled="busy"></label>
         <CButton color="primary" :disabled="busy" @click="load">{{busy?'Loading…':'Apply dates'}}</CButton>
@@ -113,11 +113,11 @@ function openProfitability(){section.value='profitability';void load()}
         <h2>{{i.currency}} · Customer collections</h2>
         <p class="finance-note">Whole invoice balances for matching orders, counted once per order. Excludes invoices requiring reconciliation. Not allocated to individual batches.</p>
         <div class="finance-kpis">
-          <article><small>Total invoiced</small><strong>{{money(i.invoiced,i.currency)}}</strong></article>
+          <article><small>Net invoiced</small><strong>{{money(i.invoiced,i.currency)}}</strong></article>
           <article><small>Received to date</small><strong>{{money(i.received,i.currency)}}</strong></article>
           <article><small>Received in selected period</small><strong>{{money(i.inPeriod,i.currency)}}</strong></article>
-          <article><small>Outstanding to date</small><strong>{{money(i.outstanding,i.currency)}}</strong></article>
-          <article><small>Collection rate to date</small><strong>{{i.invoiced>0?(i.received/i.invoiced*100).toFixed(2)+'%':'—'}}</strong></article>
+          <article><small>Credits issued</small><strong>{{money(i.credits,i.currency)}}</strong></article><article><small>Refund liability</small><strong>{{money(i.refund,i.currency)}}</strong></article><article><small>Outstanding to date</small><strong>{{money(i.outstanding,i.currency)}}</strong></article>
+          <article><small>Collection rate to date</small><strong>{{i.invoiced>0?(Math.min(i.received-i.refund,i.invoiced)/i.invoiced*100).toFixed(2)+'%':'—'}}</strong></article>
         </div>
         <small>{{i.paid}} paid · {{i.partial}} partial · {{i.pending}} unpaid · {{i.exceptions}} missing, void or inconsistent</small>
       </section>
@@ -140,7 +140,7 @@ function openProfitability(){section.value='profitability';void load()}
         <small>{{g.rows.length}} lines · {{g.pending}} pending · Expected profit (known): {{g.known?money(g.profit,g.currency):'Pending'}} · Collected (known): {{money(g.collected,g.currency)}} · Pending collection (known): {{money(g.pendingCollection,g.currency)}}</small>
         <details v-for="r in g.rows" :key="r.sale.lineId" class="finance-line">
           <summary>{{r.sale.orderNumber}} · {{r.sale.varietyName}} · {{r.sale.quantity}} packages — {{money(r.revenue,r.sale.currency)}}</summary>
-          <div class="finance-line-content"><span>{{r.sale.customerName}} · {{r.sale.warehouseName}} · {{r.sale.batchCode??'Unclassified'}}</span><span>Sale price / package: {{money(r.sale.unitPrice,r.sale.currency)}}</span><span>Landed cost / package: {{money(r.landedCostPerPackage,r.sale.currency)}}</span><span>Cost of goods: {{money(r.costOfGoods,r.sale.currency)}}</span><span>Expected gross profit: {{money(r.grossProfit,r.sale.currency)}}</span><span>Invoice: {{r.sale.invoiceNumber??'Not generated'}} · {{statusLabel(r.collectionStatus)}}</span><span v-if="r.sale.fullyPaidAtUtc">Fully settled: {{new Date(r.sale.fullyPaidAtUtc).toLocaleString()}}</span><span>Collected profit{{appliedBasis==='Payments'?' in period':''}}: {{money(appliedBasis==='Payments'&&r.collectionStatus==='Paid'&&!settledInPeriod(r)?0:r.collectedGrossProfit,r.sale.currency)}}</span><span>Profit pending collection: {{money(r.pendingCollectionProfit,r.sale.currency)}}</span><span>Margin: {{r.grossMarginPercent===null?'Pending':r.grossMarginPercent+'%'}}</span><p v-if="r.pendingReason" class="finance-note">{{r.pendingReason}}</p></div>
+          <div class="finance-line-content"><span>{{r.sale.customerName}} · {{r.sale.warehouseName}} · {{r.sale.batchCode??'Unclassified'}}</span><span>Sale price / package: {{money(r.sale.unitPrice,r.sale.currency)}}</span><span>Landed cost / package: {{money(r.landedCostPerPackage,r.sale.currency)}}</span><span v-if="r.sale.lineCredits">Credits: {{money(r.sale.lineCredits,r.sale.currency)}} · Restocked: {{r.sale.restockedQuantity}}</span><span>Cost of goods: {{money(r.costOfGoods,r.sale.currency)}}</span><span>Expected gross profit: {{money(r.grossProfit,r.sale.currency)}}</span><span>Invoice: {{r.sale.invoiceNumber??'Not generated'}} · {{statusLabel(r.collectionStatus)}}</span><span v-if="r.sale.fullyPaidAtUtc">Fully settled: {{new Date(r.sale.fullyPaidAtUtc).toLocaleString()}}</span><span>Collected profit{{appliedBasis==='Payments'?' in period':''}}: {{money(appliedBasis==='Payments'&&r.collectionStatus==='Paid'&&!settledInPeriod(r)?0:r.collectedGrossProfit,r.sale.currency)}}</span><span>Profit pending collection: {{money(r.pendingCollectionProfit,r.sale.currency)}}</span><span>Margin: {{r.grossMarginPercent===null?'Pending':r.grossMarginPercent+'%'}}</span><p v-if="r.pendingReason" class="finance-note">{{r.pendingReason}}</p></div>
         </details>
       </section>
     </template>
