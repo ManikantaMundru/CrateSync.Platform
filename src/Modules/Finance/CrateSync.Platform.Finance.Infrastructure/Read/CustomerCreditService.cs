@@ -66,6 +66,11 @@ internal sealed class CustomerCreditService(ISqlConnectionFactory connectionFact
             OUTER APPLY (SELECT SUM(Amount) AS Total FROM finance.CustomerPayments WHERE CustomerInvoiceId=i.Id) p
             WHERE i.TenantId=@TenantId AND i.Status IN (1,2,3) AND COALESCE(l.Total,0)>COALESCE(p.Total,0)
             ORDER BY i.DueAtUtc,i.InvoiceDateUtc,i.Id;
+            SELECT a.Id,a.CustomerId,a.SalesOrderId,COALESCE(o.OrderNumber,CONVERT(nvarchar(36),a.SalesOrderId)) AS OrderNumber,
+                a.Currency,a.CreditLimit,a.ExposureBefore,a.OrderAmount,a.ApprovedBy,a.Reason,a.ApprovedAtUtc
+            FROM finance.CreditOverrideAudit a
+            LEFT JOIN sales.SalesOrders o ON o.Id=a.SalesOrderId AND o.TenantId=a.TenantId
+            WHERE a.TenantId=@TenantId ORDER BY a.ApprovedAtUtc DESC,a.Id;
             """;
         await using var connection = await connectionFactory.OpenConnectionAsync(ct);
         using var result = await connection.QueryMultipleAsync(new CommandDefinition(sql,
@@ -73,7 +78,8 @@ internal sealed class CustomerCreditService(ISqlConnectionFactory connectionFact
         var policies = (await result.ReadAsync<CreditPolicy>()).AsList();
         var exposure = (await result.ReadAsync<CreditExposure>()).AsList();
         var invoices = (await result.ReadAsync<AgedInvoice>()).AsList();
-        return new(policies,exposure,invoices);
+        var overrides = (await result.ReadAsync<CreditOverrideAuditRow>()).AsList();
+        return new(policies,exposure,invoices,overrides);
     }
 
     public Task<int?> GetTermsAsync(Guid tenantId, Guid customerId, string currency, CancellationToken ct) =>
