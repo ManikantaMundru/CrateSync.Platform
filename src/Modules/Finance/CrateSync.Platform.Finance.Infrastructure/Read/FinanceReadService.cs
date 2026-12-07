@@ -34,9 +34,11 @@ internal sealed class FinanceReadService(
                 InvoiceDateUtc,
                 CreatedAtUtc,
                 UpdatedAtUtc
-            FROM finance.CustomerInvoices
-            WHERE TenantId = @TenantId
-              AND Id = @InvoiceId;
+            FROM
+                finance.CustomerInvoices
+            WHERE
+                TenantId = @TenantId
+                AND Id = @InvoiceId;
             """;
 
         const string linesSql = """
@@ -47,9 +49,12 @@ internal sealed class FinanceReadService(
                 PackSize,
                 UnitPrice,
                 Quantity * UnitPrice AS LineTotal
-            FROM finance.CustomerInvoiceLines
-            WHERE CustomerInvoiceId = @InvoiceId
-            ORDER BY Id;
+            FROM
+                finance.CustomerInvoiceLines
+            WHERE
+                CustomerInvoiceId = @InvoiceId
+            ORDER BY
+                Id;
             """;
 
         const string paymentsSql = """
@@ -57,10 +62,17 @@ internal sealed class FinanceReadService(
                 Id,
                 Amount,
                 Reference,
-                PaidAtUtc, Method, Notes, RecordedBy, RecordedAtUtc
-            FROM finance.CustomerPayments
-            WHERE CustomerInvoiceId = @InvoiceId
-            ORDER BY PaidAtUtc;
+                PaidAtUtc,
+                Method,
+                Notes,
+                RecordedBy,
+                RecordedAtUtc
+            FROM
+                finance.CustomerPayments
+            WHERE
+                CustomerInvoiceId = @InvoiceId
+            ORDER BY
+                PaidAtUtc;
             """;
 
         await using var connection =
@@ -93,19 +105,56 @@ internal sealed class FinanceReadService(
                 cancellationToken: cancellationToken))).AsList();
 
         var credits = (await connection.QueryAsync<CustomerCreditNoteResponse>(new CommandDefinition("""
-            SELECT Id,SalesOrderLineId,ReturnedQuantity,RestockedQuantity,Amount,Reason,Reference,IssuedBy,IssuedAtUtc
-            FROM finance.CustomerCreditNotes WHERE CustomerInvoiceId=@InvoiceId ORDER BY IssuedAtUtc,Id;
+            SELECT
+                Id,
+                SalesOrderLineId,
+                ReturnedQuantity,
+                RestockedQuantity,
+                Amount,
+                Reason,
+                Reference,
+                IssuedBy,
+                IssuedAtUtc
+            FROM
+                finance.CustomerCreditNotes
+            WHERE
+                CustomerInvoiceId = @InvoiceId
+            ORDER BY
+                IssuedAtUtc,
+                Id;
             """, new { InvoiceId = invoiceId }, cancellationToken: cancellationToken))).AsList();
         var eligible = (await connection.QueryAsync<CreditEligibleLine>(new CommandDefinition("""
-            SELECT l.Id, COALESCE(p.Name,'Unknown product') AS ProductName,
-                COALESCE(pv.Name,'Unknown variety') AS VarietyName,l.BatchCode,l.Quantity,l.UnitPrice,
-                COALESCE(cr.ReturnedQuantity,0) AS ReturnedQuantity,CAST(COALESCE(cr.CreditedAmount,0) AS decimal(28,2)) AS CreditedAmount
-            FROM sales.SalesOrders o JOIN sales.SalesOrderLines l ON l.SalesOrderId=o.Id
-            LEFT JOIN catalog.ProductVarieties pv ON pv.Id=l.ProductVarietyId
-            LEFT JOIN catalog.Products p ON p.Id=pv.ProductId AND p.TenantId=o.TenantId
-            OUTER APPLY (SELECT SUM(ReturnedQuantity) AS ReturnedQuantity,SUM(Amount) AS CreditedAmount
-                FROM finance.CustomerCreditNotes WHERE CustomerInvoiceId=@InvoiceId AND SalesOrderLineId=l.Id) cr
-            WHERE o.Id=@OrderId AND o.TenantId=@TenantId AND o.Status=5 ORDER BY l.Id;
+            SELECT
+                l.Id,
+                COALESCE(p.Name, 'Unknown product') AS ProductName,
+                COALESCE(pv.Name, 'Unknown variety') AS VarietyName,
+                l.BatchCode,
+                l.Quantity,
+                l.UnitPrice,
+                COALESCE(cr.ReturnedQuantity, 0) AS ReturnedQuantity,
+                CAST(COALESCE(cr.CreditedAmount, 0) AS decimal(28, 2)) AS CreditedAmount
+            FROM
+                sales.SalesOrders o
+                JOIN sales.SalesOrderLines l ON l.SalesOrderId = o.Id
+                LEFT JOIN catalog.ProductVarieties pv ON pv.Id = l.ProductVarietyId
+                LEFT JOIN catalog.Products p ON p.Id = pv.ProductId
+                AND p.TenantId = o.TenantId
+                OUTER APPLY (
+                    SELECT
+                        SUM(ReturnedQuantity) AS ReturnedQuantity,
+                        SUM(Amount) AS CreditedAmount
+                    FROM
+                        finance.CustomerCreditNotes
+                    WHERE
+                        CustomerInvoiceId = @InvoiceId
+                        AND SalesOrderLineId = l.Id
+                ) cr
+            WHERE
+                o.Id = @OrderId
+                AND o.TenantId = @TenantId
+                AND o.Status = 5
+            ORDER BY
+                l.Id;
             """, new
             {
                 InvoiceId = invoiceId,
@@ -150,28 +199,63 @@ internal sealed class FinanceReadService(
                 i.Status,
                 COALESCE(lines.TotalAmount, 0) AS TotalAmount,
                 COALESCE(payments.AmountPaid, 0) AS AmountPaid,
-                CAST(CASE WHEN balance.NetAmount>COALESCE(payments.AmountPaid,0) THEN balance.NetAmount-COALESCE(payments.AmountPaid,0) ELSE 0 END AS decimal(28,2)) AS OutstandingAmount,
+                CAST(
+                    CASE
+                        WHEN balance.NetAmount > COALESCE(payments.AmountPaid, 0) THEN balance.NetAmount - COALESCE(payments.AmountPaid, 0)
+                        ELSE 0
+                    END AS decimal(28, 2)
+                ) AS OutstandingAmount,
                 i.InvoiceDateUtc,
-                CAST(COALESCE(credits.Amount,0) AS decimal(28,2)) AS CreditedAmount,
-                CAST(balance.NetAmount AS decimal(28,2)) AS NetAmount,
-                CAST(CASE WHEN COALESCE(payments.AmountPaid,0)>balance.NetAmount THEN COALESCE(payments.AmountPaid,0)-balance.NetAmount ELSE 0 END AS decimal(28,2)) AS RefundLiability
-            FROM finance.CustomerInvoices i
-            OUTER APPLY (
-                SELECT SUM(l.Quantity * l.UnitPrice) AS TotalAmount
-                FROM finance.CustomerInvoiceLines l
-                WHERE l.CustomerInvoiceId = i.Id
-            ) lines
-            OUTER APPLY (
-                SELECT SUM(p.Amount) AS AmountPaid
-                FROM finance.CustomerPayments p
-                WHERE p.CustomerInvoiceId = i.Id
-            ) payments
-            OUTER APPLY (SELECT SUM(Amount) AS Amount FROM finance.CustomerCreditNotes WHERE CustomerInvoiceId=i.Id) credits
-            CROSS APPLY (SELECT COALESCE(lines.TotalAmount,0)-COALESCE(credits.Amount,0) AS NetAmount) balance
-            WHERE i.TenantId = @TenantId
-              AND (@Status IS NULL OR i.Status = @Status)
-              AND (@CustomerId IS NULL OR i.CustomerId = @CustomerId)
-            ORDER BY i.InvoiceDateUtc DESC;
+                CAST(COALESCE(credits.Amount, 0) AS decimal(28, 2)) AS CreditedAmount,
+                CAST(balance.NetAmount AS decimal(28, 2)) AS NetAmount,
+                CAST(
+                    CASE
+                        WHEN COALESCE(payments.AmountPaid, 0) > balance.NetAmount THEN COALESCE(payments.AmountPaid, 0) - balance.NetAmount
+                        ELSE 0
+                    END AS decimal(28, 2)
+                ) AS RefundLiability
+            FROM
+                finance.CustomerInvoices i
+                OUTER APPLY (
+                    SELECT
+                        SUM(l.Quantity * l.UnitPrice) AS TotalAmount
+                    FROM
+                        finance.CustomerInvoiceLines l
+                    WHERE
+                        l.CustomerInvoiceId = i.Id
+                ) lines
+                OUTER APPLY (
+                    SELECT
+                        SUM(p.Amount) AS AmountPaid
+                    FROM
+                        finance.CustomerPayments p
+                    WHERE
+                        p.CustomerInvoiceId = i.Id
+                ) payments
+                OUTER APPLY (
+                    SELECT
+                        SUM(Amount) AS Amount
+                    FROM
+                        finance.CustomerCreditNotes
+                    WHERE
+                        CustomerInvoiceId = i.Id
+                ) credits
+                CROSS APPLY (
+                    SELECT
+                        COALESCE(lines.TotalAmount, 0) - COALESCE(credits.Amount, 0) AS NetAmount
+                ) balance
+            WHERE
+                i.TenantId = @TenantId
+                AND (
+                    @Status IS NULL
+                    OR i.Status = @Status
+                )
+                AND (
+                    @CustomerId IS NULL
+                    OR i.CustomerId = @CustomerId
+                )
+            ORDER BY
+                i.InvoiceDateUtc DESC;
             """;
 
         await using var connection =
@@ -215,9 +299,11 @@ internal sealed class FinanceReadService(
                 InvoiceDateUtc,
                 CreatedAtUtc,
                 UpdatedAtUtc
-            FROM finance.SupplierInvoices
-            WHERE TenantId = @TenantId
-              AND Id = @InvoiceId;
+            FROM
+                finance.SupplierInvoices
+            WHERE
+                TenantId = @TenantId
+                AND Id = @InvoiceId;
             """;
 
         const string linesSql = """
@@ -228,9 +314,12 @@ internal sealed class FinanceReadService(
                 Quantity,
                 UnitCost,
                 Quantity * UnitCost AS LineTotal
-            FROM finance.SupplierInvoiceLines
-            WHERE SupplierInvoiceId = @InvoiceId
-            ORDER BY Id;
+            FROM
+                finance.SupplierInvoiceLines
+            WHERE
+                SupplierInvoiceId = @InvoiceId
+            ORDER BY
+                Id;
             """;
 
         const string paymentsSql = """
@@ -238,10 +327,17 @@ internal sealed class FinanceReadService(
                 Id,
                 Amount,
                 Reference,
-                PaidAtUtc, Method, Notes, RecordedBy, RecordedAtUtc
-            FROM finance.SupplierPayments
-            WHERE SupplierInvoiceId = @InvoiceId
-            ORDER BY PaidAtUtc;
+                PaidAtUtc,
+                Method,
+                Notes,
+                RecordedBy,
+                RecordedAtUtc
+            FROM
+                finance.SupplierPayments
+            WHERE
+                SupplierInvoiceId = @InvoiceId
+            ORDER BY
+                PaidAtUtc;
             """;
 
         await using var connection =
@@ -312,21 +408,36 @@ internal sealed class FinanceReadService(
                 COALESCE(payments.AmountPaid, 0) AS AmountPaid,
                 COALESCE(lines.TotalAmount, 0) - COALESCE(payments.AmountPaid, 0) AS OutstandingAmount,
                 i.InvoiceDateUtc
-            FROM finance.SupplierInvoices i
-            OUTER APPLY (
-                SELECT SUM(l.Quantity * l.UnitCost) AS TotalAmount
-                FROM finance.SupplierInvoiceLines l
-                WHERE l.SupplierInvoiceId = i.Id
-            ) lines
-            OUTER APPLY (
-                SELECT SUM(p.Amount) AS AmountPaid
-                FROM finance.SupplierPayments p
-                WHERE p.SupplierInvoiceId = i.Id
-            ) payments
-            WHERE i.TenantId = @TenantId
-              AND (@Status IS NULL OR i.Status = @Status)
-              AND (@SupplierId IS NULL OR i.SupplierId = @SupplierId)
-            ORDER BY i.InvoiceDateUtc DESC;
+            FROM
+                finance.SupplierInvoices i
+                OUTER APPLY (
+                    SELECT
+                        SUM(l.Quantity * l.UnitCost) AS TotalAmount
+                    FROM
+                        finance.SupplierInvoiceLines l
+                    WHERE
+                        l.SupplierInvoiceId = i.Id
+                ) lines
+                OUTER APPLY (
+                    SELECT
+                        SUM(p.Amount) AS AmountPaid
+                    FROM
+                        finance.SupplierPayments p
+                    WHERE
+                        p.SupplierInvoiceId = i.Id
+                ) payments
+            WHERE
+                i.TenantId = @TenantId
+                AND (
+                    @Status IS NULL
+                    OR i.Status = @Status
+                )
+                AND (
+                    @SupplierId IS NULL
+                    OR i.SupplierId = @SupplierId
+                )
+            ORDER BY
+                i.InvoiceDateUtc DESC;
             """;
 
         await using var connection =
