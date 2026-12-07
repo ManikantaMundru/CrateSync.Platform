@@ -49,7 +49,7 @@ internal sealed class CustomerInvoiceConfiguration
         builder.Ignore(x => x.CreditedAmount);
         builder.Ignore(x => x.NetAmount);
         builder.Ignore(x => x.RefundLiability);
-        builder.HasMany(x => x.CreditNotes).WithOne().HasForeignKey("CustomerInvoiceId").OnDelete(DeleteBehavior.Cascade);
+        builder.HasMany(x => x.CreditNotes).WithOne().HasForeignKey("CustomerInvoiceId").IsRequired().OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(x => x.CreditNotes).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Ignore(x => x.AmountPaid);
         builder.Ignore(x => x.OutstandingAmount);
