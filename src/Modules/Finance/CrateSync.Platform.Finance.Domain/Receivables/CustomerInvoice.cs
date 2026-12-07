@@ -38,61 +38,17 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
         UpdatedAtUtc = createdAtUtc;
     }
 
-    public Guid TenantId
-    {
-        get;
-        private set;
-    }
-    public Guid CustomerId
-    {
-        get;
-        private set;
-    }
-    public Guid SalesOrderId
-    {
-        get;
-        private set;
-    }
-    public string InvoiceNumber
-    {
-        get;
-        private set;
-    }
-    public Currency Currency
-    {
-        get;
-        private set;
-    }
-    public DateTimeOffset InvoiceDateUtc
-    {
-        get;
-        private set;
-    }
-    public DateTimeOffset? DueAtUtc
-    {
-        get;
-        private set;
-    }
-    public InvoiceStatus Status
-    {
-        get;
-        private set;
-    }
-    public DateTimeOffset CreatedAtUtc
-    {
-        get;
-        private set;
-    }
-    public DateTimeOffset UpdatedAtUtc
-    {
-        get;
-        private set;
-    }
-    public DateTimeOffset? VoidAtUtc
-    {
-        get;
-        private set;
-    }
+    public Guid TenantId { get; private set; }
+    public Guid CustomerId { get; private set; }
+    public Guid SalesOrderId { get; private set; }
+    public string InvoiceNumber { get; private set; }
+    public Currency Currency { get; private set; }
+    public DateTimeOffset InvoiceDateUtc { get; private set; }
+    public DateTimeOffset? DueAtUtc { get; private set; }
+    public InvoiceStatus Status { get; private set; }
+    public DateTimeOffset CreatedAtUtc { get; private set; }
+    public DateTimeOffset UpdatedAtUtc { get; private set; }
+    public DateTimeOffset? VoidAtUtc { get; private set; }
 
     public IReadOnlyCollection<CustomerInvoiceLine> Lines => _lines.AsReadOnly();
     public IReadOnlyCollection<CustomerPayment> Payments => _payments.AsReadOnly();
