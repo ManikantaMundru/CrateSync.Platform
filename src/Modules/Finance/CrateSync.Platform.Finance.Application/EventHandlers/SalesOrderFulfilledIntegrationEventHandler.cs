@@ -1,3 +1,4 @@
+using CrateSync.Platform.Finance.Application.Credit;
 using CrateSync.Platform.BuildingBlocks.Application.Events;
 using CrateSync.Platform.Finance.Application.Abstractions;
 using CrateSync.Platform.Finance.Domain.Common;
@@ -9,7 +10,8 @@ namespace CrateSync.Platform.Finance.Application.EventHandlers;
 internal sealed class SalesOrderFulfilledIntegrationEventHandler(
     ICustomerInvoiceRepository repository,
     IFinanceUnitOfWork unitOfWork,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    ICustomerCreditService creditService)
     : IIntegrationEventHandler<SalesOrderFulfilledIntegrationEvent>
 {
     public async Task Handle(
@@ -41,6 +43,7 @@ internal sealed class SalesOrderFulfilledIntegrationEventHandler(
 
         var now = timeProvider.GetUtcNow();
 
+        var terms = await creditService.GetTermsAsync(notification.TenantId, notification.CustomerId, currencyCode, cancellationToken);
         var invoice = CustomerInvoice.Create(
             notification.TenantId,
             notification.CustomerId,
@@ -55,7 +58,7 @@ internal sealed class SalesOrderFulfilledIntegrationEventHandler(
                     x.UnitPrice,
                     x.Currency)),
             notification.OccurredAtUtc,
-            now);
+            now, terms);
 
         repository.Add(invoice);
 
