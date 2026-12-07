@@ -14,7 +14,8 @@ public sealed record AgedInvoice(Guid InvoiceId, Guid CustomerId, string Custome
 {
     public string Bucket => DaysOverdue switch { null => "UnknownTerms", <= 0 => "NotDue", <= 30 => "1-30", <= 60 => "31-60", <= 90 => "61-90", _ => "90+" };
 }
-public sealed record CreditReport(IReadOnlyCollection<CreditPolicy> Policies, IReadOnlyCollection<CreditExposure> Exposures, IReadOnlyCollection<AgedInvoice> Invoices);
+public sealed record CreditOverrideAuditRow(Guid Id, Guid CustomerId, Guid SalesOrderId, string OrderNumber, string Currency, decimal CreditLimit, decimal ExposureBefore, decimal OrderAmount, Guid ApprovedBy, string Reason, DateTimeOffset ApprovedAtUtc);
+public sealed record CreditReport(IReadOnlyCollection<CreditPolicy> Policies, IReadOnlyCollection<CreditExposure> Exposures, IReadOnlyCollection<AgedInvoice> Invoices, IReadOnlyCollection<CreditOverrideAuditRow> Overrides);
 public sealed record GetCreditReportQuery : IQuery<CreditReport>;
 public sealed record GetCreditExposureQuery(Guid CustomerId, string Currency, Guid ExcludedOrderId) : IQuery<CreditExposure>;
 public sealed record SetCreditPolicyCommand(Guid CustomerId, string Currency, decimal? CreditLimit, int PaymentTermsDays, Guid Actor) : ICommand<bool>;
