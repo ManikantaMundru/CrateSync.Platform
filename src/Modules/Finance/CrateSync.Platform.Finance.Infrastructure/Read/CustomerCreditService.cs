@@ -12,10 +12,11 @@ internal sealed class CustomerCreditService(ISqlConnectionFactory connectionFact
     private const string ExposureSql = """
         WITH invoiceBalances AS (
             SELECT i.CustomerId,i.Currency,
-                CAST(COALESCE(l.Total,0)-COALESCE(p.Total,0) AS decimal(28,2)) AS Outstanding
+                CAST(COALESCE(l.Total,0)-COALESCE(cr.Total,0)-COALESCE(p.Total,0) AS decimal(28,2)) AS Outstanding
             FROM finance.CustomerInvoices i
             OUTER APPLY (SELECT SUM(Quantity*UnitPrice) AS Total FROM finance.CustomerInvoiceLines WHERE CustomerInvoiceId=i.Id) l
             OUTER APPLY (SELECT SUM(Amount) AS Total FROM finance.CustomerPayments WHERE CustomerInvoiceId=i.Id) p
+            OUTER APPLY (SELECT SUM(Amount) AS Total FROM finance.CustomerCreditNotes WHERE CustomerInvoiceId=i.Id) cr
             WHERE i.TenantId=@TenantId AND i.Status IN (1,2,3)
         ), openOrders AS (
             SELECT o.CustomerId,l.Currency,SUM(l.Quantity*l.UnitPrice) AS Amount
@@ -57,14 +58,15 @@ internal sealed class CustomerCreditService(ISqlConnectionFactory connectionFact
             """ + ExposureSql + """
             SELECT i.Id AS InvoiceId,i.CustomerId,COALESCE(c.Name,CONVERT(nvarchar(36),i.CustomerId)) AS CustomerName,
                 i.InvoiceNumber,i.Currency,i.InvoiceDateUtc,i.DueAtUtc,
-                CAST(COALESCE(l.Total,0)-COALESCE(p.Total,0) AS decimal(28,2)) AS Outstanding,
+                CAST(COALESCE(l.Total,0)-COALESCE(cr.Total,0)-COALESCE(p.Total,0) AS decimal(28,2)) AS Outstanding,
                 CASE WHEN i.DueAtUtc IS NULL THEN NULL
                      ELSE CAST(CEILING(DATEDIFF_BIG(second,i.DueAtUtc,@Now)/86400.0) AS int) END AS DaysOverdue
             FROM finance.CustomerInvoices i
             LEFT JOIN partners.Customers c ON c.Id=i.CustomerId AND c.TenantId=i.TenantId
             OUTER APPLY (SELECT SUM(Quantity*UnitPrice) AS Total FROM finance.CustomerInvoiceLines WHERE CustomerInvoiceId=i.Id) l
             OUTER APPLY (SELECT SUM(Amount) AS Total FROM finance.CustomerPayments WHERE CustomerInvoiceId=i.Id) p
-            WHERE i.TenantId=@TenantId AND i.Status IN (1,2,3) AND COALESCE(l.Total,0)>COALESCE(p.Total,0)
+            OUTER APPLY (SELECT SUM(Amount) AS Total FROM finance.CustomerCreditNotes WHERE CustomerInvoiceId=i.Id) cr
+            WHERE i.TenantId=@TenantId AND i.Status IN (1,2,3) AND COALESCE(l.Total,0)-COALESCE(cr.Total,0)>COALESCE(p.Total,0)
             ORDER BY i.DueAtUtc,i.InvoiceDateUtc,i.Id;
             SELECT a.Id,a.CustomerId,a.SalesOrderId,COALESCE(o.OrderNumber,CONVERT(nvarchar(36),a.SalesOrderId)) AS OrderNumber,
                 a.Currency,a.CreditLimit,a.ExposureBefore,a.OrderAmount,a.ApprovedBy,a.Reason,a.ApprovedAtUtc
