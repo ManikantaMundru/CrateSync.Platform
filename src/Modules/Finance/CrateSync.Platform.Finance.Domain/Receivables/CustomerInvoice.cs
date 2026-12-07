@@ -8,6 +8,7 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
 {
     private readonly List<CustomerInvoiceLine> _lines = [];
     private readonly List<CustomerPayment> _payments = [];
+    private readonly List<CustomerCreditNote> _creditNotes = [];
 
     private CustomerInvoice()
     {
@@ -52,9 +53,13 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
     public IReadOnlyCollection<CustomerInvoiceLine> Lines => _lines.AsReadOnly();
     public IReadOnlyCollection<CustomerPayment> Payments => _payments.AsReadOnly();
 
+    public IReadOnlyCollection<CustomerCreditNote> CreditNotes => _creditNotes.AsReadOnly();
+    public decimal CreditedAmount => _creditNotes.Sum(x => x.Amount);
+    public decimal NetAmount => TotalAmount - CreditedAmount;
+    public decimal RefundLiability => Math.Max(0, AmountPaid - NetAmount);
     public decimal TotalAmount => _lines.Sum(x => x.LineTotal);
     public decimal AmountPaid => _payments.Sum(x => x.Amount.Amount);
-    public decimal OutstandingAmount => TotalAmount - AmountPaid;
+    public decimal OutstandingAmount => Math.Max(0, NetAmount - AmountPaid);
 
     public static CustomerInvoice Create(
         Guid tenantId,
@@ -162,12 +167,26 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
         return payment;
     }
 
+    public void IssueCreditNote(CustomerCreditNote note, int originalQuantity, decimal originalLineTotal)
+    {
+        if (Status == InvoiceStatus.Void) throw new InvalidOperationException("A void invoice cannot be credited.");
+        if (_creditNotes.Any(x=>string.Equals(x.Reference,note.Reference,StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Credit note reference already used on this invoice.");
+        var previous = _creditNotes.Where(x=>x.SalesOrderLineId==note.SalesOrderLineId).ToArray();
+        if (note.ReturnedQuantity > originalQuantity - previous.Sum(x=>x.ReturnedQuantity) ||
+            note.Amount > originalLineTotal - previous.Sum(x=>x.Amount) || note.Amount > NetAmount)
+            throw new InvalidOperationException("Credit exceeds the remaining original sale quantity or value.");
+        _creditNotes.Add(note);
+        UpdatedAtUtc = note.IssuedAtUtc;
+        RecalculateStatus();
+    }
+
     public void Void(DateTimeOffset occurredAtUtc)
     {
         if (Status == InvoiceStatus.Void)
             return;
 
-        if (_payments.Count > 0)
+        if (_payments.Count > 0 || _creditNotes.Count > 0)
             throw new InvalidOperationException("An invoice with recorded payments cannot be voided.");
 
         Status = InvoiceStatus.Void;
@@ -177,10 +196,11 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
 
     private void RecalculateStatus()
     {
+        if (NetAmount <= AmountPaid) { Status = InvoiceStatus.Paid; return; }
         Status = AmountPaid switch
         {
             <= 0 => InvoiceStatus.Pending,
-            var paid when paid < TotalAmount => InvoiceStatus.Partial,
+            var paid when paid < NetAmount => InvoiceStatus.Partial,
             _ => InvoiceStatus.Paid
         };
     }
