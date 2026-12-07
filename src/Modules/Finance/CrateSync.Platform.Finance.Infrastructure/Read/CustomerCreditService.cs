@@ -27,14 +27,14 @@ internal sealed class CustomerCreditService(ISqlConnectionFactory connectionFact
             GROUP BY o.CustomerId,l.Currency
         ), balances AS (
             SELECT CustomerId,Currency,SUM(CASE WHEN Outstanding>0 THEN Outstanding ELSE 0 END) AS Amount FROM invoiceBalances GROUP BY CustomerId,Currency
-        ), keys AS (
+        ), exposureKeys AS (
             SELECT CustomerId,Currency FROM balances UNION SELECT CustomerId,Currency FROM openOrders
             UNION SELECT CustomerId,Currency FROM finance.CustomerCreditPolicies WHERE TenantId=@TenantId
         )
         SELECT k.CustomerId,k.Currency,p.CreditLimit,
             CAST(COALESCE(b.Amount,0) AS decimal(28,2)) AS OutstandingInvoices,
             CAST(COALESCE(o.Amount,0) AS decimal(28,2)) AS OpenOrders
-        FROM keys k
+        FROM exposureKeys k
         LEFT JOIN balances b ON b.CustomerId=k.CustomerId AND b.Currency=k.Currency
         LEFT JOIN openOrders o ON o.CustomerId=k.CustomerId AND o.Currency=k.Currency
         LEFT JOIN finance.CustomerCreditPolicies p ON p.TenantId=@TenantId AND p.CustomerId=k.CustomerId AND p.Currency=k.Currency
