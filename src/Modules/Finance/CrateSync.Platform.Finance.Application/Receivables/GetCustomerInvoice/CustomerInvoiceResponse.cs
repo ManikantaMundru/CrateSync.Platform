@@ -14,7 +14,13 @@ public sealed record CustomerInvoiceResponse(
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc,
     IReadOnlyCollection<CustomerInvoiceLineResponse> Lines,
-    IReadOnlyCollection<CustomerPaymentResponse> Payments);
+    IReadOnlyCollection<CustomerPaymentResponse> Payments,
+    decimal CreditedAmount, decimal NetAmount, decimal RefundLiability,
+    IReadOnlyCollection<CustomerCreditNoteResponse> CreditNotes,
+    IReadOnlyCollection<CreditEligibleLine> CreditEligibleLines);
+
+public sealed record CustomerCreditNoteResponse(Guid Id, Guid SalesOrderLineId, int ReturnedQuantity, int RestockedQuantity, decimal Amount, string Reason, string Reference, Guid IssuedBy, DateTimeOffset IssuedAtUtc);
+public sealed record CreditEligibleLine(Guid Id, string ProductName, string VarietyName, string? BatchCode, int Quantity, decimal UnitPrice, int ReturnedQuantity, decimal CreditedAmount);
 
 public sealed record CustomerInvoiceLineResponse(
     Guid Id,

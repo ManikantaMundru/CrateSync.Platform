@@ -92,6 +92,22 @@ internal sealed class FinanceReadService(
                 new { InvoiceId = invoiceId },
                 cancellationToken: cancellationToken))).AsList();
 
+        var credits = (await connection.QueryAsync<CustomerCreditNoteResponse>(new CommandDefinition("""
+            SELECT Id,SalesOrderLineId,ReturnedQuantity,RestockedQuantity,Amount,Reason,Reference,IssuedBy,IssuedAtUtc
+            FROM finance.CustomerCreditNotes WHERE CustomerInvoiceId=@InvoiceId ORDER BY IssuedAtUtc,Id;
+            """,new {InvoiceId=invoiceId},cancellationToken:cancellationToken))).AsList();
+        var eligible = (await connection.QueryAsync<CreditEligibleLine>(new CommandDefinition("""
+            SELECT l.Id, COALESCE(p.Name,'Unknown product') AS ProductName,
+                COALESCE(pv.Name,'Unknown variety') AS VarietyName,l.BatchCode,l.Quantity,l.UnitPrice,
+                COALESCE(cr.ReturnedQuantity,0) AS ReturnedQuantity,CAST(COALESCE(cr.CreditedAmount,0) AS decimal(28,2)) AS CreditedAmount
+            FROM sales.SalesOrders o JOIN sales.SalesOrderLines l ON l.SalesOrderId=o.Id
+            LEFT JOIN catalog.ProductVarieties pv ON pv.Id=l.ProductVarietyId
+            LEFT JOIN catalog.Products p ON p.Id=pv.ProductId AND p.TenantId=o.TenantId
+            OUTER APPLY (SELECT SUM(ReturnedQuantity) AS ReturnedQuantity,SUM(Amount) AS CreditedAmount
+                FROM finance.CustomerCreditNotes WHERE CustomerInvoiceId=@InvoiceId AND SalesOrderLineId=l.Id) cr
+            WHERE o.Id=@OrderId AND o.TenantId=@TenantId AND o.Status=5 ORDER BY l.Id;
+            """,new {InvoiceId=invoiceId,OrderId=invoice.SalesOrderId,TenantId=tenantId},cancellationToken:cancellationToken))).AsList();
+        var credited=credits.Sum(x=>x.Amount);
         var total = lines.Sum(x => x.LineTotal);
         var paid = payments.Sum(x => x.Amount);
 
@@ -104,12 +120,12 @@ internal sealed class FinanceReadService(
             invoice.Status,
             total,
             paid,
-            total - paid,
+            Math.Max(0,total-credited-paid),
             invoice.InvoiceDateUtc,
             invoice.CreatedAtUtc,
             invoice.UpdatedAtUtc,
             lines,
-            payments);
+            payments, credited, total-credited, Math.Max(0,paid-total+credited),credits,eligible);
     }
 
     public async Task<IReadOnlyCollection<CustomerInvoiceSummaryResponse>>
@@ -129,8 +145,11 @@ internal sealed class FinanceReadService(
                 i.Status,
                 COALESCE(lines.TotalAmount, 0) AS TotalAmount,
                 COALESCE(payments.AmountPaid, 0) AS AmountPaid,
-                COALESCE(lines.TotalAmount, 0) - COALESCE(payments.AmountPaid, 0) AS OutstandingAmount,
-                i.InvoiceDateUtc
+                CAST(CASE WHEN balance.NetAmount>COALESCE(payments.AmountPaid,0) THEN balance.NetAmount-COALESCE(payments.AmountPaid,0) ELSE 0 END AS decimal(28,2)) AS OutstandingAmount,
+                i.InvoiceDateUtc,
+                CAST(COALESCE(credits.Amount,0) AS decimal(28,2)) AS CreditedAmount,
+                CAST(balance.NetAmount AS decimal(28,2)) AS NetAmount,
+                CAST(CASE WHEN COALESCE(payments.AmountPaid,0)>balance.NetAmount THEN COALESCE(payments.AmountPaid,0)-balance.NetAmount ELSE 0 END AS decimal(28,2)) AS RefundLiability
             FROM finance.CustomerInvoices i
             OUTER APPLY (
                 SELECT SUM(l.Quantity * l.UnitPrice) AS TotalAmount
@@ -142,6 +161,8 @@ internal sealed class FinanceReadService(
                 FROM finance.CustomerPayments p
                 WHERE p.CustomerInvoiceId = i.Id
             ) payments
+            OUTER APPLY (SELECT SUM(Amount) AS Amount FROM finance.CustomerCreditNotes WHERE CustomerInvoiceId=i.Id) credits
+            CROSS APPLY (SELECT COALESCE(lines.TotalAmount,0)-COALESCE(credits.Amount,0) AS NetAmount) balance
             WHERE i.TenantId = @TenantId
               AND (@Status IS NULL OR i.Status = @Status)
               AND (@CustomerId IS NULL OR i.CustomerId = @CustomerId)
