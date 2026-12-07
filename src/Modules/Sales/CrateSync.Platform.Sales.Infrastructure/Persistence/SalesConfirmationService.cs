@@ -11,10 +11,12 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace CrateSync.Platform.Sales.Infrastructure.Persistence;
 
-internal sealed class SalesConfirmationService(SalesDbContext db, IPublisher publisher, TimeProvider clock) : ISalesConfirmationService
+internal sealed class SalesConfirmationService(SalesDbContext db, IPublisher publisher, TimeProvider clock, ISalesCreditOverrideAuthorization authorization) : ISalesConfirmationService
 {
     public async Task<Result> ConfirmAsync(Guid tenantId, ConfirmSalesOrderCommand command, CancellationToken ct)
     {
+        if (command.OverrideActor.HasValue && !await authorization.CanOverrideAsync(command.OverrideActor.Value,ct))
+            return Result.Failure(SalesErrors.Conflict("Credit override is not authorized."));
         object[] events;
         try
         {
@@ -34,6 +36,8 @@ internal sealed class SalesConfirmationService(SalesDbContext db, IPublisher pub
                 o=>o.Id==SalesOrderId.From(command.SalesOrderId)&&o.TenantId==tenantId,ct);
             if (order is null) return Result.Failure(SalesErrors.OrderNotFound);
             var now = clock.GetUtcNow();
+            if (command.OverrideActor.HasValue && (order.Status != SalesOrderStatus.Draft || command.ApprovedOrderTotal != order.TotalAmount || !string.Equals(command.ApprovedCurrency,order.Lines.FirstOrDefault()?.UnitPrice.Currency.Code,StringComparison.OrdinalIgnoreCase)))
+                return Result.Failure(SalesErrors.Conflict("Credit override no longer matches a draft order. Review the latest order."));
             if (order.Status == SalesOrderStatus.Draft && order.Lines.Count > 0)
             {
                 var currency = order.Lines.First().UnitPrice.Currency.Code;
