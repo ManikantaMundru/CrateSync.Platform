@@ -36,7 +36,7 @@ internal sealed class SalesConfirmationService(SalesDbContext db, IPublisher pub
                 o=>o.Id==SalesOrderId.From(command.SalesOrderId)&&o.TenantId==tenantId,ct);
             if (order is null) return Result.Failure(SalesErrors.OrderNotFound);
             var now = clock.GetUtcNow();
-            if (command.OverrideActor.HasValue && (order.Status != SalesOrderStatus.Draft || command.ApprovedOrderTotal != order.TotalAmount || !string.Equals(command.ApprovedCurrency,order.Lines.FirstOrDefault()?.UnitPrice.Currency.Code,StringComparison.OrdinalIgnoreCase)))
+            if (command.OverrideActor.HasValue && (order.Status != SalesOrderStatus.Draft || command.ApprovedOrderUpdatedAtUtc != order.UpdatedAtUtc || command.ApprovedOrderTotal != order.TotalAmount || !string.Equals(command.ApprovedCurrency,order.Lines.FirstOrDefault()?.UnitPrice.Currency.Code,StringComparison.OrdinalIgnoreCase)))
                 return Result.Failure(SalesErrors.Conflict("Credit override no longer matches a draft order. Review the latest order."));
             if (order.Status == SalesOrderStatus.Draft && order.Lines.Count > 0)
             {
