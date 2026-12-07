@@ -49,10 +49,11 @@ internal sealed class SalesConfirmationService(SalesDbContext db, IPublisher pub
                 {
                     var exposure = await connection.QuerySingleAsync<decimal>(new CommandDefinition("""
                         SELECT CAST(COALESCE((
-                            SELECT SUM(CASE WHEN COALESCE(l.Total,0)>COALESCE(p.Total,0) THEN COALESCE(l.Total,0)-COALESCE(p.Total,0) ELSE 0 END)
+                            SELECT SUM(CASE WHEN COALESCE(l.Total,0)-COALESCE(cr.Total,0)>COALESCE(p.Total,0) THEN COALESCE(l.Total,0)-COALESCE(cr.Total,0)-COALESCE(p.Total,0) ELSE 0 END)
                             FROM finance.CustomerInvoices i
                             OUTER APPLY (SELECT SUM(Quantity*UnitPrice) AS Total FROM finance.CustomerInvoiceLines WHERE CustomerInvoiceId=i.Id) l
                             OUTER APPLY (SELECT SUM(Amount) AS Total FROM finance.CustomerPayments WHERE CustomerInvoiceId=i.Id) p
+                            OUTER APPLY (SELECT SUM(Amount) AS Total FROM finance.CustomerCreditNotes WHERE CustomerInvoiceId=i.Id) cr
                             WHERE i.TenantId=@TenantId AND i.CustomerId=@CustomerId AND i.Currency=@Currency AND i.Status IN (1,2,3)
                         ),0)+COALESCE((
                             SELECT SUM(l.Quantity*l.UnitPrice)
