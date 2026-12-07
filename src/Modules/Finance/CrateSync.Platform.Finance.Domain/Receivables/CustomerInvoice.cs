@@ -43,6 +43,7 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
     public string InvoiceNumber { get; private set; }
     public Currency Currency { get; private set; }
     public DateTimeOffset InvoiceDateUtc { get; private set; }
+    public DateTimeOffset? DueAtUtc { get; private set; }
     public InvoiceStatus Status { get; private set; }
     public DateTimeOffset CreatedAtUtc { get; private set; }
     public DateTimeOffset UpdatedAtUtc { get; private set; }
@@ -63,7 +64,7 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
         Currency currency,
         IEnumerable<CustomerInvoiceLineSnapshot> lines,
         DateTimeOffset invoiceDateUtc,
-        DateTimeOffset createdAtUtc)
+        DateTimeOffset createdAtUtc, int? paymentTermsDays = null)
     {
         if (tenantId == Guid.Empty) throw new ArgumentException("Tenant ID is required.", nameof(tenantId));
         if (customerId == Guid.Empty) throw new ArgumentException("Customer ID is required.", nameof(customerId));
@@ -78,6 +79,8 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
             currency,
             invoiceDateUtc,
             createdAtUtc);
+
+        invoice.DueAtUtc = paymentTermsDays.HasValue ? invoiceDateUtc.AddDays(paymentTermsDays.Value) : null;
 
         foreach (var line in lines)
         {
