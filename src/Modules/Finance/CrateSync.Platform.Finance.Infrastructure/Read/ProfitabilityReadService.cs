@@ -19,8 +19,13 @@ internal sealed class ProfitabilityReadService(ISqlConnectionFactory connectionF
                 CAST(it.Total AS decimal(28,2)) AS InvoiceTotal,
                 CAST(COALESCE(pay.AmountPaid,0) AS decimal(28,2)) AS AmountPaid,
                 CAST(COALESCE(pay.PaidInPeriod,0) AS decimal(28,2)) AS PaidInPeriod,
-                CASE WHEN i.Status=3 AND pay.AmountPaid=it.Total THEN pay.LastPaidAtUtc END AS FullyPaidAtUtc,
-                CAST(ot.Total AS decimal(28,2)) AS OrderTotal
+                CASE WHEN i.Status=3 AND COALESCE(pay.AmountPaid,0)>=it.Total-COALESCE(cr.Total,0)
+                    THEN CASE WHEN cr.LastCreditAtUtc IS NULL OR pay.LastPaidAtUtc>cr.LastCreditAtUtc THEN pay.LastPaidAtUtc ELSE cr.LastCreditAtUtc END END AS FullyPaidAtUtc,
+                CAST(ot.Total AS decimal(28,2)) AS OrderTotal,
+                CAST(COALESCE(cr.Total,0) AS decimal(28,2)) AS InvoiceCredits,
+                CAST(COALESCE(lc.Total,0) AS decimal(28,2)) AS LineCredits,
+                COALESCE(lc.Restocked,0) AS RestockedQuantity,
+                CAST(COALESCE(it.Total,0)-COALESCE(cr.Total,0) AS decimal(28,2)) AS NetInvoiceTotal
             FROM sales.SalesOrders o
             JOIN sales.SalesOrderLines l ON l.SalesOrderId=o.Id
             LEFT JOIN partners.Customers c ON c.Id=o.CustomerId AND c.TenantId=o.TenantId
@@ -38,9 +43,11 @@ internal sealed class ProfitabilityReadService(ISqlConnectionFactory connectionF
                     MAX(cp.PaidAtUtc) AS LastPaidAtUtc
                 FROM finance.CustomerPayments cp WHERE cp.CustomerInvoiceId=i.Id
             ) pay
+            OUTER APPLY (SELECT SUM(Amount) AS Total,MAX(IssuedAtUtc) AS LastCreditAtUtc FROM finance.CustomerCreditNotes WHERE CustomerInvoiceId=i.Id) cr
+            OUTER APPLY (SELECT SUM(Amount) AS Total,SUM(RestockedQuantity) AS Restocked FROM finance.CustomerCreditNotes WHERE CustomerInvoiceId=i.Id AND SalesOrderLineId=l.Id) lc
             WHERE o.TenantId=@TenantId AND o.Status=5
                 AND ((@DateBasis='Sales' AND o.FulfilledAtUtc>=@FromUtc AND o.FulfilledAtUtc<@ToUtc)
-                  OR (@DateBasis='Payments' AND pay.PaidInPeriod>0))
+                  OR (@DateBasis='Payments' AND (pay.PaidInPeriod>0 OR EXISTS (SELECT 1 FROM finance.CustomerCreditNotes cn WHERE cn.CustomerInvoiceId=i.Id AND cn.IssuedAtUtc>=@FromUtc AND cn.IssuedAtUtc<@ToUtc))))
                 AND (@WarehouseId IS NULL OR o.WarehouseId=@WarehouseId)
                 AND (@CustomerId IS NULL OR o.CustomerId=@CustomerId)
             ORDER BY o.FulfilledAtUtc DESC,o.Id,l.Id;

@@ -1,3 +1,4 @@
+using CrateSync.Platform.Finance.Application.Receivables.IssueCreditNote;
 using CrateSync.Platform.Finance.Application.Credit;
 using CrateSync.Platform.Finance.Application.CashFlow;
 using CrateSync.Platform.Finance.Application.Profitability;
@@ -48,6 +49,7 @@ public static class DependencyInjection
         services.AddScoped<IProfitabilityReadService, ProfitabilityReadService>();
         services.AddScoped<ICashFlowReadService, CashFlowReadService>();
         services.AddScoped<ICustomerCreditService, CustomerCreditService>();
+        services.AddScoped<ICreditNoteService, CreditNoteService>();
         return services;
     }
 }

@@ -1,3 +1,4 @@
+using CrateSync.Platform.Finance.Application.Receivables.IssueCreditNote;
 using CrateSync.Platform.Finance.Application.Credit;
 using CrateSync.Platform.Finance.Application.CashFlow;
 using System.Security.Claims;
@@ -183,6 +184,21 @@ public sealed class FinanceController(
     }
 
     public sealed record RecordCustomerCollectionRequest(decimal Amount, string Reference, DateTimeOffset? PaidAtUtc, string? Method, string? Notes);
+
+    public sealed record CreditNoteRequest(Guid SalesOrderLineId, int ReturnedQuantity, int RestockedQuantity, decimal Amount, string Reason, string Reference);
+
+    [HttpPost("customer-invoices/{id:guid}/credit-notes")]
+    public async Task<IActionResult> IssueCreditNote(Guid id,CreditNoteRequest request,CancellationToken cancellationToken)
+    {
+        if (!await accessService.HasPermissionAsync(TenantPermission.ManageFinance,cancellationToken)) return Forbid();
+        var access=await EnsureCustomerInvoiceAdminAccessAsync(id,cancellationToken);
+        if(access is not null) return access;
+        if(!Guid.TryParse(User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier),out var actor)||actor==Guid.Empty) return Forbid();
+        // Releasing inspected stock requires operational authority as well as financial authority.
+        if(request.RestockedQuantity>0 && !await accessService.HasPermissionAsync(TenantPermission.ManageOperations,cancellationToken)) return Forbid();
+        var result=await sender.Send(new IssueCreditNoteCommand(id,request.SalesOrderLineId,request.ReturnedQuantity,request.RestockedQuantity,request.Amount,request.Reason,request.Reference,actor),cancellationToken);
+        return result.IsFailure?this.ToProblem(result.Error):StatusCode(StatusCodes.Status201Created,result.Value);
+    }
 
     [HttpPost("customer-invoices/{id:guid}/payments")]
     public async Task<IActionResult> RecordCustomerPayment(
