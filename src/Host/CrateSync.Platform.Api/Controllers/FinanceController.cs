@@ -1,3 +1,4 @@
+using CrateSync.Platform.Finance.Application.CashFlow;
 using System.Security.Claims;
 using CrateSync.Platform.Finance.Application.Profitability;
 using CrateSync.Platform.InboundLogistics.Application.Shipments.Costing;
@@ -29,6 +30,23 @@ public sealed class FinanceController(
     ICurrentTenantAccessService accessService)
     : ControllerBase
 {
+    [HttpGet("cash-flow")]
+    public async Task<IActionResult> GetCashFlow([FromQuery] DateTimeOffset fromUtc, [FromQuery] DateTimeOffset toUtc,
+        CancellationToken cancellationToken, [FromQuery] string? currency = null, [FromQuery] string? direction = null,
+        [FromQuery] string? search = null, [FromQuery] int page = 1, [FromQuery] int pageSize = 25)
+    {
+        if (!await accessService.HasPermissionAsync(TenantPermission.ViewCosts, cancellationToken))
+            return Forbid();
+        if (fromUtc == default || toUtc <= fromUtc || toUtc - fromUtc > TimeSpan.FromDays(366))
+            return BadRequest(new { title = "Select a valid reporting period of at most 366 days." });
+        currency = string.IsNullOrWhiteSpace(currency) ? null : currency.Trim().ToUpperInvariant();
+        search = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        if ((currency is not null && (currency.Length != 3 || currency.Any(c => c < 'A' || c > 'Z'))) ||
+            direction is not (null or "Receipt" or "Payment") || search?.Length > 100 || page < 1 || pageSize is not (10 or 25 or 50))
+            return BadRequest(new { title = "Invalid cash flow filters or pagination." });
+        return Ok(await sender.Send(new SearchCashFlowQuery(fromUtc, toUtc, currency, direction, search, page, pageSize), cancellationToken));
+    }
+
     [HttpGet("profitability")]
     public async Task<IActionResult> GetProfitability([FromQuery] DateTimeOffset fromUtc, [FromQuery] DateTimeOffset toUtc,
         [FromQuery] Guid? warehouseId, [FromQuery] Guid? customerId, CancellationToken cancellationToken, [FromQuery] string dateBasis = "Sales")
