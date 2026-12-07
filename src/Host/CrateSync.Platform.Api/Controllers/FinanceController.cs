@@ -1,3 +1,4 @@
+using CrateSync.Platform.Finance.Application.Credit;
 using CrateSync.Platform.Finance.Application.CashFlow;
 using System.Security.Claims;
 using CrateSync.Platform.Finance.Application.Profitability;
@@ -30,6 +31,30 @@ public sealed class FinanceController(
     ICurrentTenantAccessService accessService)
     : ControllerBase
 {
+    [HttpGet("credit")]
+    public async Task<IActionResult> GetCredit(CancellationToken cancellationToken)
+    {
+        if (!await accessService.HasPermissionAsync(TenantPermission.ViewCosts, cancellationToken)) return Forbid();
+        return Ok(await sender.Send(new GetCreditReportQuery(), cancellationToken));
+    }
+
+    public sealed record CreditPolicyRequest(string Currency, decimal? CreditLimit, int PaymentTermsDays);
+
+    [HttpPut("credit/{customerId:guid}")]
+    public async Task<IActionResult> SetCreditPolicy(Guid customerId, CreditPolicyRequest request, CancellationToken cancellationToken)
+    {
+        if (!await accessService.HasPermissionAsync(TenantPermission.ManageFinance, cancellationToken)) return Forbid();
+        if (!Guid.TryParse(User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || actor == Guid.Empty) return Forbid();
+        var currency = request.Currency?.Trim().ToUpperInvariant();
+        if (currency is null || currency.Length != 3 || currency.Any(c => c < 'A' || c > 'Z') ||
+            request.CreditLimit is < 0 or > 9999999999999999.99m ||
+            (request.CreditLimit.HasValue && decimal.Round(request.CreditLimit.Value,2) != request.CreditLimit.Value) ||
+            request.PaymentTermsDays is < 0 or > 365)
+            return BadRequest(new { title = "Enter a valid currency, credit limit and payment terms (0–365 days)." });
+        var saved = await sender.Send(new SetCreditPolicyCommand(customerId,currency,request.CreditLimit,request.PaymentTermsDays,actor),cancellationToken);
+        return saved ? NoContent() : NotFound();
+    }
+
     [HttpGet("cash-flow")]
     public async Task<IActionResult> GetCashFlow([FromQuery] DateTimeOffset fromUtc, [FromQuery] DateTimeOffset toUtc,
         CancellationToken cancellationToken, [FromQuery] string? currency = null, [FromQuery] string? direction = null,
