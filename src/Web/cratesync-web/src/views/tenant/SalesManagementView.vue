@@ -8,9 +8,11 @@ interface Customer { id: string; name: string; isActive?: boolean; status?: stri
 interface Stock { id: string; productVarietyId: string; productName: string; varietyName: string; batchId: string; batchCode: string | null; originCountry: string; fruitsPerPack: number | null; packWeightKg: number | null; available: number; sellingPrice: number | null; sellingCurrency: string | null; originalReceivedAtUtc: string | null }
 interface Order { id: string; orderNumber: string; customerId: string; warehouseId: string; status: string | number; totalAmount: number; currency: string | null; reservationFailureReason: string | null }
 interface Line { id: string; productVarietyId: string; batchId: string; batchCode: string | null; quantity: number; packSize: number; fruitsPerPack: number | null; unitPrice: number; currency: string; lineTotal: number; originCountry: string }
-interface Detail extends Order { lines: Line[]; addressLine1: string; city: string; country: string }
+interface Detail extends Order { updatedAtUtc:string; lines: Line[]; addressLine1: string; city: string; country: string }
 const auth = useAuthStore()
 const tenant = computed(() => auth.me?.currentTenant)
+const canOverrideCredit=computed(()=>tenant.value?.accessMode==='SuperAdmin'||tenant.value?.roles.includes('TenantOwner'))
+const overrideOpen=ref(false), overrideReason=ref(''), overrideOrder=ref<{id:string;total:number;currency:string;updatedAtUtc:string}|null>(null)
 const canAdmin = (id: string) => tenant.value?.accessMode === 'SuperAdmin' || tenant.value?.roles.includes('TenantOwner') || tenant.value?.roles.includes('TenantAdmin') || tenant.value?.warehouses.some(w => w.warehouseId === id && w.role === 'WarehouseAdmin')
 const warehouses = ref<Warehouse[]>([]), customers = ref<Customer[]>([]), orders = ref<Order[]>([]), stock = ref<Stock[]>([])
 const selected = ref<Detail | null>(null), creating = ref(false), busy = ref(false), error = ref(''), filter = ref('')
@@ -116,6 +118,8 @@ function newOrder(){mobileDetail.value=true;selected.value=null;creating.value=t
 async function create(){await run(async()=>{const result=await apiFetch<string>('/api/sales-orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(form)});await loadOrders();await selectOrder(result)})}
 async function addLine(){const s=chosen.value;const o=selected.value;const q=Number(quantity.value);if(!s||!o||!Number.isInteger(q)||q<=0||q>s.available)return;await run(async()=>{await apiFetch(`/api/sales-orders/${o.id}/batch-lines`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({productVarietyId:s.productVarietyId,originCountry:s.originCountry,batchId:s.batchId,quantity:q})});picker.value=false;await loadOrders();await selectOrder(o.id)})}
 async function removeLine(line:Line){const id=selected.value?.id;if(!id)return;await run(async()=>{await apiFetch(`/api/sales-orders/${id}/lines/${line.id}`,{method:'DELETE'});await loadOrders();await selectOrder(id)})}
+function openCreditOverride(){const o=selected.value;if(!o||!o.currency||!canOverrideCredit.value||status(o.status)!=='Draft')return;overrideOrder.value={id:o.id,total:o.totalAmount,currency:o.currency,updatedAtUtc:o.updatedAtUtc};overrideReason.value='';overrideOpen.value=true}
+async function confirmOverride(){const o=overrideOrder.value;if(!o||!canOverrideCredit.value||!overrideReason.value.trim())return;await run(async()=>{await apiFetch('/api/sales-orders/'+o.id+'/confirm-credit-override',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason:overrideReason.value.trim(),orderTotal:o.total,currency:o.currency,orderUpdatedAtUtc:o.updatedAtUtc})});overrideOpen.value=false;await loadOrders();await selectOrder(o.id)})}
 async function transition(operation:string){confirmCancel.value=false;const id=selected.value?.id;if(!id)return;await run(async()=>{await apiFetch(`/api/sales-orders/${id}/${operation}`,{method:'PATCH'});await loadOrders();await selectOrder(id)})}
 </script>
 <template>
@@ -193,7 +197,7 @@ async function transition(operation:string){confirmCancel.value=false;const id=s
           <section v-else class="sales-stack"><h3>Delivery address</h3><p>{{selected.addressLine1}}, {{selected.city}}, {{selected.country}}</p></section>
           <footer class="sales-stack sales-footer"><div class="sales-row"><span>Order total</span><strong class="sales-total">{{money(selected.totalAmount,selected.currency)}}</strong></div>
             <div v-if="canAdmin(selected.warehouseId)" class="sales-actions">
-              <CButton v-if="status(selected.status)==='Draft'" color="primary" :disabled="busy||!selected.lines.length" @click="transition('confirm')">Confirm &amp; reserve</CButton>
+              <CButton v-if="status(selected.status)==='Draft'" color="primary" :disabled="busy||!selected.lines.length" @click="transition('confirm')">Confirm &amp; reserve</CButton><CButton v-if="canOverrideCredit && status(selected.status)==='Draft' && selected.lines.length" color="warning" variant="outline" :disabled="busy" @click="openCreditOverride">Approve credit exception</CButton>
               <CButton v-if="status(selected.status)==='Confirmed'" color="primary" :disabled="busy" @click="transition('confirm')">Retry reservation</CButton>
               <CButton v-if="status(selected.status)==='Allocated'" color="primary" :disabled="busy" @click="transition('dispatch')">Dispatch order</CButton>
               <CButton v-if="status(selected.status)==='Dispatched'" color="success" :disabled="busy" @click="transition('fulfil')">Complete order</CButton>
@@ -204,6 +208,7 @@ async function transition(operation:string){confirmCancel.value=false;const id=s
         <p v-else class="sales-empty">Select an order or create a new draft.</p>
       </section>
     </div>
+    <CModal :visible="overrideOpen" @close="!busy&&(overrideOpen=false)"><CModalHeader><CModalTitle>Approve credit exception</CModalTitle></CModalHeader><CModalBody class="sales-stack"><div v-if="error" class="status-message status-error">{{error}}</div><p>Confirm this specific order even if the customer's credit limit would be exceeded. This does not change their credit limit. The approval is recorded if an exception is needed.</p><strong v-if="overrideOrder">{{money(overrideOrder.total,overrideOrder.currency)}}</strong><label class="form-field"><span>Approval reason (required)</span><textarea v-model="overrideReason" maxlength="500" class="form-control" :disabled="busy"></textarea></label></CModalBody><CModalFooter><CButton color="secondary" variant="outline" :disabled="busy" @click="overrideOpen=false">Cancel</CButton><CButton color="warning" :disabled="busy||!overrideReason.trim()" @click="confirmOverride">Approve &amp; confirm</CButton></CModalFooter></CModal>
     <CModal :visible="picker" size="lg" fullscreen="sm" @close="!busy && (picker=false)">
       <CModalHeader><CModalTitle>Add products</CModalTitle></CModalHeader>
       <CModalBody class="sales-stack">

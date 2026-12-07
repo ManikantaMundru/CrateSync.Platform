@@ -1,3 +1,5 @@
+using System.Security.Claims;
+using CrateSync.Platform.Identity.Domain.Authorization;
 using CrateSync.Platform.Inventory.Application.Stock.PlanFifoAllocation;
 using CrateSync.Platform.Inventory.Application.Stock.GetStock;
 using CrateSync.Platform.Api.Authorization;
@@ -248,6 +250,21 @@ public sealed class SalesOrderController(
         return result.IsFailure
             ? this.ToProblem(result.Error)
             : NoContent();
+    }
+
+    public sealed record CreditOverrideRequest(string Reason, decimal OrderTotal, string Currency, DateTimeOffset OrderUpdatedAtUtc);
+
+    [HttpPatch("{id:guid}/confirm-credit-override")]
+    public async Task<IActionResult> ConfirmCreditOverride(Guid id, CreditOverrideRequest request, CancellationToken cancellationToken)
+    {
+        if (!await accessService.HasPermissionAsync(TenantPermission.ManageFinancialRoles,cancellationToken)) return Forbid();
+        var accessResult=await EnsureOrderOperationAccessAsync(id,cancellationToken);
+        if (accessResult is not null) return accessResult;
+        if (!Guid.TryParse(User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier),out var actor) || actor==Guid.Empty) return Forbid();
+        if (string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length>500 || request.OrderUpdatedAtUtc==default || request.OrderTotal<=0 || string.IsNullOrWhiteSpace(request.Currency))
+            return BadRequest(new { title="A valid reason and reviewed order amount/currency are required." });
+        var result=await sender.Send(new ConfirmSalesOrderCommand(id,actor,request.Reason,request.OrderTotal,request.Currency,request.OrderUpdatedAtUtc),cancellationToken);
+        return result.IsFailure ? this.ToProblem(result.Error) : NoContent();
     }
 
     [HttpPatch("{id:guid}/dispatch")]

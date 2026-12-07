@@ -23,6 +23,20 @@ namespace CrateSync.Platform.Finance.Infrastructure.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("CrateSync.Platform.Finance.Domain.Receivables.CustomerCreditPolicy", b =>
+                {
+                    b.Property<Guid>("TenantId").HasColumnType("uniqueidentifier");
+                    b.Property<Guid>("CustomerId").HasColumnType("uniqueidentifier");
+                    b.Property<string>("Currency").HasMaxLength(3).HasColumnType("nvarchar(3)");
+                    b.Property<decimal?>("CreditLimit").HasPrecision(18, 2).HasColumnType("decimal(18,2)");
+                    b.Property<int>("PaymentTermsDays").HasColumnType("int");
+                    b.Property<DateTimeOffset>("UpdatedAtUtc").HasColumnType("datetimeoffset");
+                    b.Property<Guid>("UpdatedBy").HasColumnType("uniqueidentifier");
+                    b.Property<byte[]>("RowVersion").IsConcurrencyToken().IsRequired().ValueGeneratedOnAddOrUpdate().HasColumnType("rowversion");
+                    b.HasKey("TenantId", "CustomerId", "Currency");
+                    b.ToTable("CustomerCreditPolicies", "finance");
+                });
+
             modelBuilder.Entity("CrateSync.Platform.Finance.Domain.Payables.SupplierInvoice", b =>
                 {
                     b.Property<Guid>("Id")
@@ -155,6 +169,8 @@ namespace CrateSync.Platform.Finance.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid>("CustomerId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("DueAtUtc").HasColumnType("datetimeoffset");
 
                     b.Property<DateTimeOffset>("InvoiceDateUtc")
                         .HasColumnType("datetimeoffset");

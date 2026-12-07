@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import CustomerCreditPanel from './CustomerCreditPanel.vue'
 import CashFlowPanel from './CashFlowPanel.vue'
 import SupplierInvoicesPanel from './SupplierInvoicesPanel.vue'
 import CustomerInvoicesPanel from './CustomerInvoicesPanel.vue'
@@ -9,7 +10,7 @@ import { useAuthStore } from '@/stores/auth'
 
 interface Sale { lineId:string; orderId:string; orderNumber:string; fulfilledAtUtc:string; customerId:string; customerName:string; warehouseId:string; warehouseName:string; productName:string; varietyName:string; batchId:string; batchCode:string|null; shipmentId:string|null; quantity:number; unitPrice:number; currency:string; invoiceId:string|null; invoiceNumber:string|null; invoiceTotal:number|null; invoiceCurrency:string|null; amountPaid:number; paidInPeriod:number; fullyPaidAtUtc:string|null; orderTotal:number }
 interface Row { sale:Sale; revenue:number; landedCostPerPackage:number|null; costOfGoods:number|null; grossProfit:number|null; grossMarginPercent:number|null; pendingReason:string|null; collectionStatus:string; collectedGrossProfit:number|null; pendingCollectionProfit:number|null }
-const section=ref<'profitability'|'invoices'|'suppliers'|'cashflow'>('invoices')
+const section=ref<'profitability'|'invoices'|'suppliers'|'cashflow'|'credit'>('invoices')
 const auth=useAuthStore()
 const allowed=computed(()=>{const t=auth.me?.currentTenant;return t?.accessMode==='SuperAdmin'||t?.roles.includes('TenantOwner')||t?.roles.includes('Finance')})
 const day=(d:Date)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
@@ -81,10 +82,11 @@ function openProfitability(){section.value='profitability';void load()}
 
 <template>
   <section v-if="allowed" class="page-stack finance-page">
-    <nav class="d-flex gap-2 flex-wrap" aria-label="Finance sections"><CButton :color="section==='invoices'?'primary':'secondary'" :variant="section==='invoices'?undefined:'outline'" @click="section='invoices'">Customer invoices</CButton><CButton :color="section==='suppliers'?'primary':'secondary'" :variant="section==='suppliers'?undefined:'outline'" @click="section='suppliers'">Supplier invoices</CButton><CButton :color="section==='profitability'?'primary':'secondary'" :variant="section==='profitability'?undefined:'outline'" @click="openProfitability">Profitability</CButton><CButton :color="section==='cashflow'?'primary':'secondary'" :variant="section==='cashflow'?undefined:'outline'" @click="section='cashflow'">Cash flow</CButton></nav>
+    <nav class="d-flex gap-2 flex-wrap" aria-label="Finance sections"><CButton :color="section==='invoices'?'primary':'secondary'" :variant="section==='invoices'?undefined:'outline'" @click="section='invoices'">Customer invoices</CButton><CButton :color="section==='suppliers'?'primary':'secondary'" :variant="section==='suppliers'?undefined:'outline'" @click="section='suppliers'">Supplier invoices</CButton><CButton :color="section==='profitability'?'primary':'secondary'" :variant="section==='profitability'?undefined:'outline'" @click="openProfitability">Profitability</CButton><CButton :color="section==='cashflow'?'primary':'secondary'" :variant="section==='cashflow'?undefined:'outline'" @click="section='cashflow'">Cash flow</CButton><CButton :color="section==='credit'?'primary':'secondary'" :variant="section==='credit'?undefined:'outline'" @click="section='credit'">Credit &amp; ageing</CButton></nav>
     <CustomerInvoicesPanel v-if="section==='invoices'"/>
     <SupplierInvoicesPanel v-else-if="section==='suppliers'"/>
     <CashFlowPanel v-else-if="section==='cashflow'"/>
+    <CustomerCreditPanel v-else-if="section==='credit'"/>
     <template v-else>
     <div class="page-heading catalog-page-heading"><div><p class="eyebrow catalog-page-eyebrow">Finance</p><h1>Sales profitability</h1><p>Expected gross profit and profit on fully settled customer invoices.</p></div></div>
     <div class="finance-panel finance-stack">
