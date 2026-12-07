@@ -95,7 +95,7 @@ internal sealed class FinanceReadService(
         var credits = (await connection.QueryAsync<CustomerCreditNoteResponse>(new CommandDefinition("""
             SELECT Id,SalesOrderLineId,ReturnedQuantity,RestockedQuantity,Amount,Reason,Reference,IssuedBy,IssuedAtUtc
             FROM finance.CustomerCreditNotes WHERE CustomerInvoiceId=@InvoiceId ORDER BY IssuedAtUtc,Id;
-            """,new {InvoiceId=invoiceId},cancellationToken:cancellationToken))).AsList();
+            """, new { InvoiceId = invoiceId }, cancellationToken: cancellationToken))).AsList();
         var eligible = (await connection.QueryAsync<CreditEligibleLine>(new CommandDefinition("""
             SELECT l.Id, COALESCE(p.Name,'Unknown product') AS ProductName,
                 COALESCE(pv.Name,'Unknown variety') AS VarietyName,l.BatchCode,l.Quantity,l.UnitPrice,
@@ -106,8 +106,13 @@ internal sealed class FinanceReadService(
             OUTER APPLY (SELECT SUM(ReturnedQuantity) AS ReturnedQuantity,SUM(Amount) AS CreditedAmount
                 FROM finance.CustomerCreditNotes WHERE CustomerInvoiceId=@InvoiceId AND SalesOrderLineId=l.Id) cr
             WHERE o.Id=@OrderId AND o.TenantId=@TenantId AND o.Status=5 ORDER BY l.Id;
-            """,new {InvoiceId=invoiceId,OrderId=invoice.SalesOrderId,TenantId=tenantId},cancellationToken:cancellationToken))).AsList();
-        var credited=credits.Sum(x=>x.Amount);
+            """, new
+            {
+                InvoiceId = invoiceId,
+                OrderId = invoice.SalesOrderId,
+                TenantId = tenantId
+            }, cancellationToken: cancellationToken))).AsList();
+        var credited = credits.Sum(x => x.Amount);
         var total = lines.Sum(x => x.LineTotal);
         var paid = payments.Sum(x => x.Amount);
 
@@ -120,12 +125,12 @@ internal sealed class FinanceReadService(
             invoice.Status,
             total,
             paid,
-            Math.Max(0,total-credited-paid),
+            Math.Max(0, total - credited - paid),
             invoice.InvoiceDateUtc,
             invoice.CreatedAtUtc,
             invoice.UpdatedAtUtc,
             lines,
-            payments, credited, total-credited, Math.Max(0,paid-total+credited),credits,eligible);
+            payments, credited, total - credited, Math.Max(0, paid - total + credited), credits, eligible);
     }
 
     public async Task<IReadOnlyCollection<CustomerInvoiceSummaryResponse>>
