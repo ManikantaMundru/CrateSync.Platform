@@ -2,7 +2,7 @@ using CrateSync.Platform.BuildingBlocks.Application.Common;
 
 namespace CrateSync.Platform.Sales.Application.Orders.Common;
 
-internal static class SalesErrors
+public static class SalesErrors
 {
     public static readonly Error OrderNotFound = new(
         "Sales.OrderNotFound",
