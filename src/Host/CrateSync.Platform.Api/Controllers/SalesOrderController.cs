@@ -1,3 +1,4 @@
+using CrateSync.Platform.Finance.Application.Credit;
 using CrateSync.Platform.Inventory.Application.Stock.PlanFifoAllocation;
 using CrateSync.Platform.Inventory.Application.Stock.GetStock;
 using CrateSync.Platform.Api.Authorization;
@@ -240,6 +241,15 @@ public sealed class SalesOrderController(
 
         if (accessResult is not null)
             return accessResult;
+
+        var order = await sender.Send(new GetSalesOrderQuery(id), cancellationToken);
+        if (order.IsFailure) return this.ToProblem(order.Error);
+        if (order.Value.Status == "Draft" && order.Value.Currency is not null)
+        {
+            var exposure = await sender.Send(new GetCreditExposureQuery(order.Value.CustomerId, order.Value.Currency, id), cancellationToken);
+            if (exposure.CreditLimit.HasValue && exposure.TotalExposure + order.Value.TotalAmount > exposure.CreditLimit.Value)
+                return Conflict(new { title = "Customer credit limit exceeded. Contact Finance before confirming this order." });
+        }
 
         var result = await sender.Send(
             new ConfirmSalesOrderCommand(id),
