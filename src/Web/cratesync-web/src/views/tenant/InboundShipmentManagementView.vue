@@ -23,8 +23,12 @@ import { useAuthStore } from '@/stores/auth'
 const auth = useAuthStore()
 const isOwner = computed(() => auth.me?.currentTenant?.accessMode === 'SuperAdmin' || auth.me?.currentTenant?.roles.includes('TenantOwner') === true)
 const canManageCosts = computed(() => isOwner.value || auth.me?.currentTenant?.roles.includes('Finance') === true)
-const canReceive = (warehouseId: string) => canOperate.value || auth.me?.currentTenant?.warehouses.some(w => w.warehouseId === warehouseId && w.role === 'WarehouseAdmin') === true
-const canOperate = computed(() => isOwner.value || (auth.me?.currentTenant?.roles.includes('TenantAdmin') === true && auth.me?.currentTenant?.roles.includes('Finance') !== true))
+const canReceive = (warehouseId: string) => canOperate.value
+|| auth.me?.currentTenant?.warehouses.some(w => w.warehouseId === warehouseId
+  && w.role === 'WarehouseAdmin') === true
+const canOperate = computed(() => isOwner.value
+  || (auth.me?.currentTenant?.roles.includes('TenantAdmin') === true
+  && auth.me?.currentTenant?.roles.includes('Finance') !== true))
 import { countries } from '@/data/countries'
 import TradingPartnerPager from '@/components/trading-partners/TradingPartnerPager.vue'
 import InboundShipmentForm from '@/components/inbound-shipments/InboundShipmentForm.vue'
@@ -190,7 +194,10 @@ const products = ref<ProductSummary[]>([])
 const selectedShipment = ref<ShipmentDetails | null>(null)
 type DetailTab = 'overview' | 'lines' | 'clearance' | 'deliveries' | 'documents' | 'costing'
 const detailTab = ref<DetailTab>('overview')
-const detailTabs = computed<{ id: DetailTab; label: string }[]>(() => [
+const detailTabs = computed<{
+  id: DetailTab;
+  label: string
+}[]>(() => [
   { id: 'overview', label: 'Overview' },
   { id: 'lines', label: 'Shipment lines' },
   { id: 'clearance', label: 'Clearance' },
@@ -199,26 +206,60 @@ const detailTabs = computed<{ id: DetailTab; label: string }[]>(() => [
   ...(canManageCosts.value ? [{ id: 'costing' as const, label: 'Costing' }] : []),
 ])
 watch(() => selectedShipment.value?.id, (id, previous) => {
-  if (id && id !== previous) detailTab.value = 'overview'
+  if (id && id !== previous)
+    detailTab.value = 'overview'
 })
-watch(canManageCosts, allowed => { if (!allowed && detailTab.value === 'costing') detailTab.value = 'overview' })
+watch(
+  canManageCosts,
+  allowed => {
+    if (!allowed && detailTab.value === 'costing')
+      detailTab.value = 'overview'
+    }
+  )
 
 const sampleVisible = ref(false)
 const sampleError = ref<string | null>(null)
-const sampleForm = reactive({ sampleId: '', lineId: '', authority: 'Customs', quantity: 1, referenceNumber: '', remarks: '' })
-const canRecordSample = computed(() => canOperate.value && !!selectedShipment.value && ['Arrived', 'Receiving', 'PartiallyReceived'].includes(selectedShipment.value.status) && selectedShipment.value.lines.some(l => (l.availableForAllocation ?? 0) > 0))
+const sampleForm = reactive({
+  sampleId: '',
+  lineId: '',
+  authority: 'Customs',
+  quantity: 1,
+  referenceNumber: '',
+  remarks: ''
+})
+const canRecordSample = computed(() => canOperate.value
+  && !!selectedShipment.value
+  && ['Arrived', 'Receiving', 'PartiallyReceived'].includes(selectedShipment.value.status)
+  && selectedShipment.value.lines.some(l => (l.availableForAllocation ?? 0) > 0))
 const sampleAvailable = computed(() => {
   const line = selectedShipment.value?.lines.find(l => l.id === sampleForm.lineId)
   return line?.availableForAllocation ?? 0
 })
 function openSample() {
-  if (!canRecordSample.value) return
-  Object.assign(sampleForm, { sampleId: crypto.randomUUID(), lineId: '', authority: 'Customs', quantity: 1, referenceNumber: '', remarks: '' })
+  if (!canRecordSample.value)
+    return
+  Object.assign(
+    sampleForm,
+    {
+      sampleId: crypto.randomUUID(),
+      lineId: '',
+      authority: 'Customs',
+      quantity: 1,
+      referenceNumber: '',
+      remarks: ''
+    }
+  )
   sampleError.value = null
   sampleVisible.value = true
 }
 async function saveSample() {
-  if (!canRecordSample.value || !selectedShipment.value || !sampleForm.lineId || !Number.isInteger(sampleForm.quantity) || sampleForm.quantity <= 0 || sampleForm.quantity > sampleAvailable.value || !sampleForm.remarks.trim()) {
+  if (!canRecordSample.value
+    || !selectedShipment.value
+    || !sampleForm.lineId
+    || !Number.isInteger(sampleForm.quantity)
+    || sampleForm.quantity <= 0
+    || sampleForm.quantity > sampleAvailable.value
+    || !sampleForm.remarks.trim()) {
     sampleError.value = 'Select a shipment line, enter a valid quantity and provide remarks.'
     return
   }
@@ -228,7 +269,11 @@ async function saveSample() {
   try {
     await apiFetch(`/api/InboundShipment/${shipmentId}/regulatory-samples`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...sampleForm, referenceNumber: sampleForm.referenceNumber.trim() || null, remarks: sampleForm.remarks.trim() }),
+      body: JSON.stringify({
+        ...sampleForm,
+        referenceNumber: sampleForm.referenceNumber.trim() || null,
+        remarks: sampleForm.remarks.trim()
+      }),
     })
     sampleVisible.value = false
     success.value = 'Regulatory sample deduction recorded.'
@@ -244,7 +289,8 @@ const costCurrency = ref('USD')
 const costError = ref<string | null>(null)
 
 function openPurchaseCost(line: ShipmentLine) {
-  if (!canManageCosts.value) return
+  if (!canManageCosts.value)
+    return
   costLineId.value = line.id
   costAmount.value = line.unitCost ?? ''
   costCurrency.value = line.currency ?? 'USD'
@@ -252,7 +298,8 @@ function openPurchaseCost(line: ShipmentLine) {
 }
 
 async function savePurchaseCost() {
-  if (!canManageCosts.value || !selectedShipment.value || !costLineId.value) return
+  if (!canManageCosts.value || !selectedShipment.value || !costLineId.value)
+    return
   const amount = Number(costAmount.value)
   const currency = costCurrency.value.trim().toUpperCase()
   if (costAmount.value === '' || !Number.isFinite(amount) || amount < 0 || !/^[A-Z]{3}$/.test(currency)) {
@@ -601,37 +648,54 @@ async function handleShipmentCreated(
 }
 
 function remainingQuantity(line: ShipmentLine) {
-  return line.remainingQuantity ?? Math.max(0, line.expectedQuantity - line.receivedQuantity - (line.regulatorySampleQuantity ?? 0) - (line.damagedQuantity ?? 0) - (line.missingQuantity ?? 0))
+  return line.remainingQuantity ?? Math.max(
+    0,
+    line.expectedQuantity - line.receivedQuantity - (line.regulatorySampleQuantity ?? 0) - (line.damagedQuantity ?? 0) - (line.missingQuantity ?? 0)
+  )
 }
 const reconciliation = computed(() => (selectedShipment.value?.lines ?? []).reduce((t, l) => ({
   expected: t.expected + l.expectedQuantity, accepted: t.accepted + l.receivedQuantity,
   sampled: t.sampled + (l.regulatorySampleQuantity ?? 0), damaged: t.damaged + (l.damagedQuantity ?? 0),
   missing: t.missing + (l.missingQuantity ?? 0), remaining: t.remaining + remainingQuantity(l),
   available: t.available + (l.availableForAllocation ?? 0),
-}), {expected: 0, accepted: 0, sampled: 0, damaged: 0, missing: 0, remaining: 0, available: 0}))
+}), {
+  expected: 0,
+  accepted: 0,
+  sampled: 0,
+  damaged: 0,
+  missing: 0,
+  remaining: 0,
+  available: 0
+}))
 const reverseSampleId = ref<string | null>(null)
 const reverseReason = ref('')
 const reverseError = ref<string | null>(null)
 const canReverseSample = computed(() => canOperate.value && !!selectedShipment.value && !['Draft', 'Shipped', 'Cancelled'].includes(selectedShipment.value.status))
 function openReverseSample(sample: RegulatorySample) {
-  if (!canReverseSample.value || sample.reversedAtUtc) return
+  if (!canReverseSample.value || sample.reversedAtUtc)
+    return
   reverseSampleId.value = sample.id
   reverseReason.value = ''
   reverseError.value = null
 }
 async function reverseSample() {
-  if (!canReverseSample.value || !selectedShipment.value || !reverseSampleId.value || !reverseReason.value.trim()) return
+  if (!canReverseSample.value || !selectedShipment.value || !reverseSampleId.value || !reverseReason.value.trim())
+    return
   const id = selectedShipment.value.id
   saving.value = true
   reverseError.value = null
   try {
     await apiFetch(`/api/InboundShipment/${id}/regulatory-samples/${reverseSampleId.value}/reverse`, {
-      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({reason: reverseReason.value.trim()}),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        reason: reverseReason.value.trim()
+      }),
     })
     reverseSampleId.value = null
     success.value = 'Sample deduction reversed. Packages are available for allocation, not warehouse inventory.'
     await Promise.all([loadShipments(), loadShipment(id)])
-  } catch (exception) { reverseError.value = exception instanceof Error ? exception.message : 'Unable to reverse sample.' }
+  } catch (exception) {
+    reverseError.value = exception instanceof Error ? exception.message : 'Unable to reverse sample.'
+  }
   finally { saving.value = false }
 }
 
@@ -722,10 +786,19 @@ async function markWarehouseDeliveryDelivered(
 }
 
 const receiptDeliveryId = ref<string | null>(null)
-const inspectionRows = ref<{ allocationId: string; label: string; expected: number; accepted: number; damaged: number; missing: number; remarks: string }[]>([])
+const inspectionRows = ref<{
+  allocationId: string;
+  label: string;
+  expected: number;
+  accepted: number;
+  damaged: number;
+  missing: number;
+  remarks: string
+}[]>([])
 const inspectionError = ref<string | null>(null)
 function openReceipt(delivery: ShipmentDelivery) {
-  if (!canReceive(delivery.warehouseId)) return
+  if (!canReceive(delivery.warehouseId))
+    return
   receiptDeliveryId.value = delivery.id
   inspectionError.value = null
   inspectionRows.value = delivery.allocations.map(a => ({
@@ -740,14 +813,28 @@ function validInspection(row: typeof inspectionRows.value[number]) {
 }
 async function confirmWarehouseDelivery() {
   const deliveryId = receiptDeliveryId.value
-  if (!selectedShipment.value || !deliveryId || !inspectionRows.value.length || !inspectionRows.value.every(validInspection)) return
+  if (!selectedShipment.value || !deliveryId || !inspectionRows.value.length || !inspectionRows.value.every(validInspection))
+    return
   const shipmentId = selectedShipment.value.id
   saving.value = true
   inspectionError.value = null
   try {
     await apiFetch(`/api/InboundShipment/${shipmentId}/warehouse-deliveries/${deliveryId}/receive`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(inspectionRows.value.map(({ allocationId, accepted, damaged, missing, remarks }) => ({ allocationId, accepted, damaged, missing, remarks: remarks.trim() || null }))),
+      body: JSON.stringify(inspectionRows.value.map(({
+        allocationId,
+        accepted,
+        damaged,
+        missing,
+        remarks
+      }) => ({
+        allocationId,
+        accepted,
+        damaged,
+        missing,
+        remarks: remarks.trim()
+        || null
+      }))),
     })
     receiptDeliveryId.value = null
     success.value = 'Inspection recorded. Accepted packages added to inventory.'
@@ -939,7 +1026,6 @@ onMounted(async () => {
     @cancel="showShipmentList"
     @created="handleShipmentCreated"
   />
-
   <WarehouseDeliveryForm
     v-else-if="
       viewMode === 'delivery' &&
@@ -950,7 +1036,6 @@ onMounted(async () => {
     @cancel="showShipmentList"
     @created="handleWarehouseDeliveryCreated"
   />
-
   <section
     v-else
     class="page-stack users-page shipment-page"
@@ -965,7 +1050,6 @@ onMounted(async () => {
           Track supplier consignments from booking through arrival, customs and regulatory clearance.
         </p>
       </div>
-
       <CButton
         color="primary"
         class="users-add-button"
@@ -976,15 +1060,12 @@ onMounted(async () => {
         New shipment
       </CButton>
     </div>
-
     <div v-if="error" class="status-message status-error">
       {{ error }}
     </div>
-
     <div v-if="success" class="status-message status-success">
       {{ success }}
     </div>
-
     <div class="shipment-toolbar">
       <div class="search-field shipment-search">
         <i class="cil-search" aria-hidden="true" />
@@ -995,7 +1076,6 @@ onMounted(async () => {
           placeholder="Search reference, container, BL or Bill of Entry..."
         >
       </div>
-
       <select
         v-model="statusFilter"
         class="form-select shipment-status-filter"
@@ -1011,12 +1091,10 @@ onMounted(async () => {
         <option value="Cancelled">Cancelled</option>
       </select>
     </div>
-
     <div v-if="loading" class="loading-state">
       <CSpinner />
       Loading inbound shipments…
     </div>
-
     <CCard
       v-else-if="filteredShipments.length === 0"
       class="empty-state"
@@ -1028,7 +1106,6 @@ onMounted(async () => {
         </p>
       </CCardBody>
     </CCard>
-
     <div v-else class="shipment-workspace">
       <section class="shipment-list-shell">
         <div class="table-responsive shipment-desktop-table">
@@ -1084,7 +1161,6 @@ onMounted(async () => {
             </tbody>
           </table>
         </div>
-
         <div class="shipment-mobile-list">
           <button
             v-for="shipment in pagedShipments"
@@ -1105,7 +1181,6 @@ onMounted(async () => {
             </span>
           </button>
         </div>
-
         <TradingPartnerPager
           :page="page"
           :page-size="pageSize"
@@ -1115,13 +1190,11 @@ onMounted(async () => {
           @update:page-size="pageSize = $event"
         />
       </section>
-
       <aside class="shipment-detail-shell">
         <div v-if="detailsLoading" class="loading-state compact">
           <CSpinner size="sm" />
           Loading shipment…
         </div>
-
         <div
           v-else-if="selectedShipment"
           class="shipment-detail-content"
@@ -1137,12 +1210,10 @@ onMounted(async () => {
 
               </p>
             </div>
-
             <span class="shipment-status-pill prominent">
               {{ friendlyStatus(selectedShipment.status) }}
             </span>
           </div>
-
           <div class="shipment-actions">
             <CButton
               v-if="canOperate && selectedShipment.status === 'Draft'"
@@ -1161,11 +1232,20 @@ onMounted(async () => {
               Mark arrived
             </CButton>
           </div>
-
-          <nav class="shipment-detail-tabs d-flex flex-wrap gap-1 border-bottom pb-2 mb-3" aria-label="Shipment detail sections">
-            <CButton v-for="tab in detailTabs" :key="tab.id" size="sm" :color="detailTab === tab.id ? 'primary' : 'secondary'" :variant="detailTab === tab.id ? undefined : 'outline'" :aria-current="detailTab === tab.id ? 'page' : undefined" @click="detailTab = tab.id">{{ tab.label }}</CButton>
+          <nav
+            class="shipment-detail-tabs d-flex flex-wrap gap-1 border-bottom pb-2 mb-3"
+            aria-label="Shipment detail sections"
+          >
+            <CButton
+              v-for="tab in detailTabs"
+              :key="tab.id"
+              size="sm"
+              :color="detailTab === tab.id ? 'primary' : 'secondary'"
+              :variant="detailTab === tab.id ? undefined : 'outline'"
+              :aria-current="detailTab === tab.id ? 'page' : undefined"
+              @click="detailTab = tab.id"
+            >{{ tab.label }}</CButton>
           </nav>
-
           <div v-if="detailTab === 'overview'" class="shipment-summary-grid">
             <div>
               <small>ETA</small>
@@ -1196,7 +1276,6 @@ onMounted(async () => {
               </strong>
             </div>
           </div>
-
           <section v-if="detailTab === 'overview'" class="shipment-detail-section">
             <h3>Shipment reconciliation</h3>
             <div class="row g-2">
@@ -1209,7 +1288,6 @@ onMounted(async () => {
             </div>
             <div class="mt-3">Customs: {{ friendlyStatus(selectedShipment.customsStatus) }} · Plant quarantine: {{ friendlyStatus(selectedShipment.plantQuarantineStatus) }} · Food safety: {{ friendlyStatus(selectedShipment.foodSafetyStatus) }}</div>
           </section>
-
           <section v-if="detailTab === 'clearance'" class="shipment-detail-section">
             <div class="section-heading">
               <div>
@@ -1226,7 +1304,6 @@ onMounted(async () => {
                 Update clearance
               </CButton>
             </div>
-
             <div class="clearance-cards">
               <div class="clearance-card">
                 <small>Customs</small>
@@ -1248,8 +1325,15 @@ onMounted(async () => {
               </div>
             </div>
           </section>
-
-          <ShipmentCostingPanel v-if="detailTab === 'costing' && canManageCosts && selectedShipment" :key="selectedShipment.id" :shipment-id="selectedShipment.id" :status="selectedShipment.status" :lines="selectedShipment.lines" :deliveries="selectedShipment.deliveries ?? []" :can-edit="canManageCosts" />
+          <ShipmentCostingPanel
+            v-if="detailTab === 'costing' && canManageCosts && selectedShipment"
+            :key="selectedShipment.id"
+            :shipment-id="selectedShipment.id"
+            :status="selectedShipment.status"
+            :lines="selectedShipment.lines"
+            :deliveries="selectedShipment.deliveries ?? []"
+            :can-edit="canManageCosts"
+          />
           <section v-if="detailTab === 'lines'" class="shipment-detail-section">
             <div class="section-heading">
               <div>
@@ -1257,7 +1341,6 @@ onMounted(async () => {
                 <p>{{ selectedShipment.lines.length }} configured lines</p>
               </div>
             </div>
-
             <div class="border rounded p-3 mb-3">
               <strong>Shipment reconciliation</strong>
               <div class="row g-2 mt-1">
@@ -1282,50 +1365,79 @@ onMounted(async () => {
                   <small>
                     {{ line.fruitsPerPack != null ? `${line.fruitsPerPack} fruits / pack` : `${line.packSizeKg} kg / pack` }}
                   </small>
-
                   <div v-if="canManageCosts" class="purchase-cost-summary">
                     <span>Purchase cost per crate: {{ line.unitCost == null ? 'Pending' : line.unitCost.toFixed(2) + ' ' + line.currency }}</span>
-                    <CButton v-if="selectedShipment.status !== 'Cancelled'" color="secondary" variant="outline" size="sm" :disabled="saving" @click="openPurchaseCost(line)">
+                    <CButton
+                      v-if="selectedShipment.status !== 'Cancelled'"
+                      color="secondary"
+                      variant="outline"
+                      size="sm"
+                      :disabled="saving"
+                      @click="openPurchaseCost(line)"
+                    >
                       {{ line.unitCost == null ? 'Enter cost' : 'Edit cost' }}
                     </CButton>
                   </div>
-
                   <small v-if="line.regulatorySampleQuantity">{{ line.regulatorySampleQuantity }} packages retained for regulatory testing · {{ line.expectedQuantity }} originally expected</small>
                   <div class="shipment-receipt-progress">
                     <span>{{ line.receivedQuantity }} accepted · {{ line.damagedQuantity ?? 0 }} damaged · {{ line.missingQuantity ?? 0 }} missing · {{ line.regulatorySampleQuantity ?? 0 }} sampled</span>
                     <span>{{ remainingQuantity(line) }} awaiting receipt · {{ line.availableForAllocation ?? 0 }} unallocated</span>
                   </div>
-                  <div class="shipment-progress-track"><span :style="{width: line.expectedQuantity > 0 ? Math.min(100, (line.expectedQuantity - remainingQuantity(line)) / line.expectedQuantity * 100) + '%' : '0%'}" /></div>
+                  <div class="shipment-progress-track">
+                    <span
+                      :style="{width: line.expectedQuantity > 0 ? Math.min(100, (line.expectedQuantity - remainingQuantity(line)) / line.expectedQuantity * 100) + '%' : '0%'}"
+                    />
+                  </div>
                 </div>
-                <span v-if="remainingQuantity(line) === 0" :class="(line.damagedQuantity || line.missingQuantity) ? 'text-warning' : 'shipment-received-complete'">
+                <span
+                  v-if="remainingQuantity(line) === 0"
+                  :class="(line.damagedQuantity || line.missingQuantity) ? 'text-warning' : 'shipment-received-complete'"
+                >
                   {{ (line.damagedQuantity || line.missingQuantity) ? 'Complete with discrepancies' : 'Complete' }}
                 </span>
               </div>
             </div>
           </section>
-
           <section v-if="detailTab === 'clearance'" class="shipment-detail-section">
             <div class="section-heading">
-              <div><h3>Regulatory sample deductions</h3><p>Packages permanently retained by inspection authorities; deductions use only unallocated stock.</p></div>
-              <CButton v-if="canRecordSample" color="primary" variant="outline" size="sm" @click="openSample">Record retained sample</CButton>
+              <div>
+                <h3>Regulatory sample deductions</h3>
+                <p>Packages permanently retained by inspection authorities; deductions use only unallocated stock.</p>
+              </div>
+              <CButton
+                v-if="canRecordSample"
+                color="primary"
+                variant="outline"
+                size="sm"
+                @click="openSample"
+              >Record retained sample</CButton>
             </div>
             <p v-if="!selectedShipment.regulatorySamples?.length" class="shipment-muted">No retained samples recorded.</p>
-            <div v-for="sample in selectedShipment.regulatorySamples ?? []" :key="sample.id" class="border rounded p-2 mb-2">
+            <div
+              v-for="sample in selectedShipment.regulatorySamples ?? []"
+              :key="sample.id"
+              class="border rounded p-2 mb-2"
+            >
               <strong>{{ sample.authority }} · {{ sample.quantity }} packages</strong>
               <div>{{ selectedShipment.lines.find(l => l.id === sample.shipmentLineId)?.batchCode ?? 'Line' }} · {{ sample.referenceNumber || 'No reference' }} · {{ formatDate(sample.recordedAtUtc) }}</div>
               <small v-if="sample.remarks">{{ sample.remarks }}</small>
               <div v-if="sample.reversedAtUtc" class="text-warning">Reversed {{ formatDate(sample.reversedAtUtc) }} <span v-if="sample.reversalReason">· {{ sample.reversalReason }}</span></div>
-              <CButton v-else-if="canReverseSample" color="warning" variant="outline" size="sm" :disabled="saving" @click="openReverseSample(sample)">Reverse deduction</CButton>
+              <CButton
+                v-else-if="canReverseSample"
+                color="warning"
+                variant="outline"
+                size="sm"
+                :disabled="saving"
+                @click="openReverseSample(sample)"
+              >Reverse deduction</CButton>
             </div>
           </section>
-
           <section v-if="detailTab === 'deliveries'" class="shipment-detail-section">
             <div class="section-heading">
               <div>
                 <h3>Port → Warehouse deliveries</h3>
                 <p>Transport legs, allocations and warehouse receipt</p>
               </div>
-
               <CButton
                 v-if="
                   canOperate && selectedShipment.isClearedForWarehouseDispatch &&
@@ -1343,7 +1455,6 @@ onMounted(async () => {
                 Allocate to warehouse
               </CButton>
             </div>
-
             <div
               v-if="
                 selectedShipment.status === 'Arrived' &&
@@ -1357,7 +1468,6 @@ onMounted(async () => {
                 clearance before stock can leave the port for a warehouse.
               </p>
             </div>
-
             <div
               v-if="selectedShipment.deliveries?.length"
               class="warehouse-delivery-list"
@@ -1382,7 +1492,6 @@ onMounted(async () => {
                     {{ friendlyStatus(delivery.status) }}
                   </span>
                 </header>
-
                 <div class="warehouse-delivery-meta">
                   <span>
                     <small>Transporter</small>
@@ -1401,7 +1510,6 @@ onMounted(async () => {
                     <strong>{{ delivery.vehicleNumber || '—' }}</strong>
                   </span>
                 </div>
-
                 <div class="warehouse-delivery-allocations">
                   <span
                     v-for="allocation in delivery.allocations"
@@ -1418,7 +1526,6 @@ onMounted(async () => {
                     <template v-if="allocation.acceptedQuantity != null"> · {{ allocation.acceptedQuantity }} accepted · {{ allocation.damagedQuantity }} damaged · {{ allocation.missingQuantity }} missing<span v-if="allocation.receivingRemarks"> · {{ allocation.receivingRemarks }}</span></template>
                   </span>
                 </div>
-
                 <p
                   v-if="delivery.transportReference || delivery.remarks"
                   class="shipment-muted"
@@ -1434,7 +1541,6 @@ onMounted(async () => {
                   </span>
                   {{ delivery.remarks || '' }}
                 </p>
-
                 <div class="warehouse-delivery-actions">
                   <CButton
                     v-if="canOperate && delivery.status === 'Planned'"
@@ -1450,7 +1556,6 @@ onMounted(async () => {
                   >
                     Mark dispatched
                   </CButton>
-
                   <CButton
                     v-if="canOperate && delivery.status === 'InTransit'"
                     color="primary"
@@ -1460,7 +1565,6 @@ onMounted(async () => {
                   >
                     Mark delivered to warehouse
                   </CButton>
-
                   <CButton
                     v-if="canReceive(delivery.warehouseId) && delivery.status === 'DeliveredToWarehouse'"
                     color="primary"
@@ -1473,12 +1577,10 @@ onMounted(async () => {
                 </div>
               </article>
             </div>
-
             <p v-else class="shipment-muted">
               No port-to-warehouse deliveries planned yet.
             </p>
           </section>
-
           <section v-if="detailTab === 'clearance'" class="shipment-detail-section">
             <div class="section-heading">
               <div>
@@ -1486,7 +1588,6 @@ onMounted(async () => {
                 <p>Operational authority history</p>
               </div>
             </div>
-
             <div
               v-if="selectedShipment.clearanceEvents?.length"
               class="shipment-timeline"
@@ -1515,7 +1616,6 @@ onMounted(async () => {
               No clearance events recorded yet.
             </p>
           </section>
-
           <section v-if="detailTab === 'documents'" class="shipment-detail-section">
             <div class="section-heading">
               <div>
@@ -1532,7 +1632,6 @@ onMounted(async () => {
                 Add reference
               </CButton>
             </div>
-
             <div
               v-if="selectedShipment.documents?.length"
               class="shipment-documents"
@@ -1554,7 +1653,6 @@ onMounted(async () => {
             </p>
           </section>
         </div>
-
         <div v-else class="shipment-detail-empty">
           <i class="cil-truck" aria-hidden="true" />
           <h3>Select a shipment</h3>
@@ -1564,7 +1662,6 @@ onMounted(async () => {
         </div>
       </aside>
     </div>
-
     <CModal
       :visible="clearanceVisible"
       @close="clearanceVisible = false"
@@ -1581,7 +1678,6 @@ onMounted(async () => {
         >
           {{ modalError }}
         </div>
-
         <div class="clearance-form-help">
           <strong>What are you recording?</strong>
           <p>
@@ -1590,7 +1686,6 @@ onMounted(async () => {
             available and use Remarks for operational notes.
           </p>
         </div>
-
         <div class="shipment-modal-fields">
           <label class="form-field">
             <span>Authority</span>
@@ -1618,7 +1713,6 @@ onMounted(async () => {
               </option>
             </select>
           </label>
-
           <label class="form-field">
             <span>Status</span>
             <small class="form-help-text">
@@ -1639,7 +1733,6 @@ onMounted(async () => {
               </option>
             </select>
           </label>
-
           <label class="form-field">
             <span>Reference number</span>
             <input
@@ -1648,7 +1741,6 @@ onMounted(async () => {
               placeholder="e.g. Bill of Entry / NOC reference"
             >
           </label>
-
           <label class="form-field">
             <span>Remarks</span>
             <textarea
@@ -1677,7 +1769,6 @@ onMounted(async () => {
         </CButton>
       </CModalFooter>
     </CModal>
-
     <CModal
       :visible="documentVisible"
       @close="documentVisible = false"
@@ -1694,7 +1785,6 @@ onMounted(async () => {
         >
           {{ modalError }}
         </div>
-
         <div class="shipment-modal-fields">
           <label class="form-field">
             <span>Document type</span>
@@ -1711,7 +1801,6 @@ onMounted(async () => {
               </option>
             </select>
           </label>
-
           <label class="form-field">
             <span>Document name *</span>
             <input
@@ -1719,7 +1808,6 @@ onMounted(async () => {
               class="form-control"
             >
           </label>
-
           <label class="form-field">
             <span>Reference number</span>
             <input
@@ -1727,7 +1815,6 @@ onMounted(async () => {
               class="form-control"
             >
           </label>
-
           <label class="form-field">
             <span>Notes</span>
             <textarea
@@ -1757,13 +1844,36 @@ onMounted(async () => {
       </CModalFooter>
     </CModal>
   </section>
-  <CModal :visible="costLineId !== null && canManageCosts" alignment="center" @close="!saving && (costLineId = null)">
-    <CModalHeader><CModalTitle>Confidential purchase cost</CModalTitle></CModalHeader>
+  <CModal
+    :visible="costLineId !== null && canManageCosts"
+    alignment="center"
+    @close="!saving && (costLineId = null)"
+  >
+    <CModalHeader>
+      <CModalTitle>Confidential purchase cost</CModalTitle>
+    </CModalHeader>
     <CModalBody>
-      <form id="purchase-cost-form" class="admin-form admin-form-single" @submit.prevent="savePurchaseCost">
+      <form
+        id="purchase-cost-form"
+        class="admin-form admin-form-single"
+        @submit.prevent="savePurchaseCost"
+      >
         <p v-if="costError" class="status-message status-error">{{ costError }}</p>
-        <label class="form-field"><span>Purchase cost per crate</span><input v-model.number="costAmount" type="number" min="0" step="0.01" required class="form-control"></label>
-        <label class="form-field"><span>Currency (ISO code)</span><input v-model.trim="costCurrency" maxlength="3" required class="form-control"></label>
+        <label class="form-field">
+          <span>Purchase cost per crate</span>
+          <input
+            v-model.number="costAmount"
+            type="number"
+            min="0"
+            step="0.01"
+            required
+            class="form-control"
+          >
+        </label>
+        <label class="form-field">
+          <span>Currency (ISO code)</span>
+          <input v-model.trim="costCurrency" maxlength="3" required class="form-control">
+        </label>
       </form>
     </CModalBody>
     <CModalFooter>
@@ -1771,49 +1881,129 @@ onMounted(async () => {
       <CButton color="primary" type="submit" form="purchase-cost-form" :disabled="saving">Save cost</CButton>
     </CModalFooter>
   </CModal>
-  <CModal :visible="receiptDeliveryId !== null" size="lg" alignment="center" @close="!saving && (receiptDeliveryId = null)">
-    <CModalHeader><CModalTitle>Confirm physical warehouse receipt</CModalTitle></CModalHeader>
+  <CModal
+    :visible="receiptDeliveryId !== null"
+    size="lg"
+    alignment="center"
+    @close="!saving && (receiptDeliveryId = null)"
+  >
+    <CModalHeader>
+      <CModalTitle>Confirm physical warehouse receipt</CModalTitle>
+    </CModalHeader>
     <CModalBody>
       <p>Inspect every allocation. Only accepted packages will enter available inventory.</p>
       <p v-if="inspectionError" class="status-message status-error">{{ inspectionError }}</p>
       <div v-for="row in inspectionRows" :key="row.allocationId" class="border rounded p-3 mb-3">
         <strong>{{ row.label }} · {{ row.expected }} expected packages</strong>
         <div class="row g-2 mt-1">
-          <label class="col"><span>Accepted</span><input v-model.number="row.accepted" type="number" min="0" step="1" class="form-control"></label>
-          <label class="col"><span>Damaged</span><input v-model.number="row.damaged" type="number" min="0" step="1" class="form-control"></label>
-          <label class="col"><span>Missing</span><input v-model.number="row.missing" type="number" min="0" step="1" class="form-control"></label>
+          <label class="col">
+            <span>Accepted</span>
+            <input v-model.number="row.accepted" type="number" min="0" step="1" class="form-control">
+          </label>
+          <label class="col">
+            <span>Damaged</span>
+            <input v-model.number="row.damaged" type="number" min="0" step="1" class="form-control">
+          </label>
+          <label class="col">
+            <span>Missing</span>
+            <input v-model.number="row.missing" type="number" min="0" step="1" class="form-control">
+          </label>
         </div>
-        <label class="form-field mt-2"><span>Receiving remarks (required for discrepancies)</span><textarea v-model="row.remarks" maxlength="500" class="form-control" rows="2"/></label>
+        <label class="form-field mt-2">
+          <span>Receiving remarks (required for discrepancies)</span>
+          <textarea v-model="row.remarks" maxlength="500" class="form-control" rows="2" />
+        </label>
         <small v-if="!validInspection(row)" class="text-danger">Quantities must equal expected packages; discrepancies require remarks.</small>
       </div>
     </CModalBody>
     <CModalFooter>
       <CButton color="secondary" :disabled="saving" @click="receiptDeliveryId = null">Cancel</CButton>
-      <CButton color="primary" :disabled="saving || !inspectionRows.length || !inspectionRows.every(validInspection)" @click="confirmWarehouseDelivery">Confirm receipt</CButton>
+      <CButton
+        color="primary"
+        :disabled="saving || !inspectionRows.length || !inspectionRows.every(validInspection)"
+        @click="confirmWarehouseDelivery"
+      >Confirm receipt</CButton>
     </CModalFooter>
   </CModal>
   <CModal :visible="sampleVisible" alignment="center" @close="!saving && (sampleVisible = false)">
-    <CModalHeader><CModalTitle>Record permanently retained regulatory sample</CModalTitle></CModalHeader>
+    <CModalHeader>
+      <CModalTitle>Record permanently retained regulatory sample</CModalTitle>
+    </CModalHeader>
     <CModalBody>
       <p>Use only for packages confirmed not to be returned. This reduces the quantity available for warehouse allocation.</p>
       <p v-if="sampleError" class="status-message status-error">{{ sampleError }}</p>
       <div class="admin-form admin-form-single">
-        <label class="form-field"><span>Shipment line</span><select v-model="sampleForm.lineId" class="form-select"><option value="">Select batch</option><option v-for="line in selectedShipment?.lines ?? []" :key="line.id" :value="line.id" :disabled="!(line.availableForAllocation ?? 0)">{{ line.batchCode }} — {{ line.availableForAllocation ?? 0 }} unallocated</option></select></label>
-        <label class="form-field"><span>Authority</span><select v-model="sampleForm.authority" class="form-select"><option value="Customs">Customs</option><option value="FoodSafety">Food Safety</option><option value="PlantQuarantine">Plant Quarantine</option><option value="Port">Port</option><option value="Other">Other</option></select></label>
-        <label class="form-field"><span>Packages retained (max {{ sampleAvailable }})</span><input v-model.number="sampleForm.quantity" type="number" min="1" :max="sampleAvailable" step="1" class="form-control"></label>
-        <label class="form-field"><span>Inspection reference (optional)</span><input v-model="sampleForm.referenceNumber" maxlength="100" class="form-control"></label>
-        <label class="form-field"><span>Reason / remarks (required)</span><textarea v-model="sampleForm.remarks" maxlength="500" class="form-control" rows="3"/></label>
+        <label class="form-field">
+          <span>Shipment line</span>
+          <select v-model="sampleForm.lineId" class="form-select">
+            <option value="">Select batch</option>
+            <option
+              v-for="line in selectedShipment?.lines ?? []"
+              :key="line.id"
+              :value="line.id"
+              :disabled="!(line.availableForAllocation ?? 0)"
+            >{{ line.batchCode }} — {{ line.availableForAllocation ?? 0 }} unallocated</option>
+          </select>
+        </label>
+        <label class="form-field">
+          <span>Authority</span>
+          <select v-model="sampleForm.authority" class="form-select">
+            <option value="Customs">Customs</option>
+            <option value="FoodSafety">Food Safety</option>
+            <option value="PlantQuarantine">Plant Quarantine</option>
+            <option value="Port">Port</option>
+            <option value="Other">Other</option>
+          </select>
+        </label>
+        <label class="form-field">
+          <span>Packages retained (max {{ sampleAvailable }})</span>
+          <input
+            v-model.number="sampleForm.quantity"
+            type="number"
+            min="1"
+            :max="sampleAvailable"
+            step="1"
+            class="form-control"
+          >
+        </label>
+        <label class="form-field">
+          <span>Inspection reference (optional)</span>
+          <input v-model="sampleForm.referenceNumber" maxlength="100" class="form-control">
+        </label>
+        <label class="form-field">
+          <span>Reason / remarks (required)</span>
+          <textarea v-model="sampleForm.remarks" maxlength="500" class="form-control" rows="3" />
+        </label>
       </div>
     </CModalBody>
-    <CModalFooter><CButton color="secondary" :disabled="saving" @click="sampleVisible = false">Cancel</CButton><CButton color="primary" :disabled="saving || !sampleForm.lineId || !sampleForm.remarks.trim() || sampleForm.quantity <= 0 || sampleForm.quantity > sampleAvailable" @click="saveSample">Record deduction</CButton></CModalFooter>
+    <CModalFooter>
+      <CButton color="secondary" :disabled="saving" @click="sampleVisible = false">Cancel</CButton>
+      <CButton
+        color="primary"
+        :disabled="saving || !sampleForm.lineId || !sampleForm.remarks.trim() || sampleForm.quantity <= 0 || sampleForm.quantity > sampleAvailable"
+        @click="saveSample"
+      >Record deduction</CButton>
+    </CModalFooter>
   </CModal>
-  <CModal :visible="reverseSampleId !== null" alignment="center" @close="!saving && (reverseSampleId = null)">
-    <CModalHeader><CModalTitle>Reverse regulatory sample deduction</CModalTitle></CModalHeader>
+  <CModal
+    :visible="reverseSampleId !== null"
+    alignment="center"
+    @close="!saving && (reverseSampleId = null)"
+  >
+    <CModalHeader>
+      <CModalTitle>Reverse regulatory sample deduction</CModalTitle>
+    </CModalHeader>
     <CModalBody>
       <p>Only reverse an incorrect deduction or a confirmed return to port stock. This reopens the shipment if necessary and does not create warehouse inventory.</p>
       <p v-if="reverseError" class="status-message status-error">{{ reverseError }}</p>
-      <label class="form-field"><span>Reversal reason (required)</span><textarea v-model="reverseReason" maxlength="500" class="form-control" rows="3"/></label>
+      <label class="form-field">
+        <span>Reversal reason (required)</span>
+        <textarea v-model="reverseReason" maxlength="500" class="form-control" rows="3" />
+      </label>
     </CModalBody>
-    <CModalFooter><CButton color="secondary" :disabled="saving" @click="reverseSampleId = null">Cancel</CButton><CButton color="warning" :disabled="saving || !reverseReason.trim()" @click="reverseSample">Reverse deduction</CButton></CModalFooter>
+    <CModalFooter>
+      <CButton color="secondary" :disabled="saving" @click="reverseSampleId = null">Cancel</CButton>
+      <CButton color="warning" :disabled="saving || !reverseReason.trim()" @click="reverseSample">Reverse deduction</CButton>
+    </CModalFooter>
   </CModal>
 </template>
