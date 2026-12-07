@@ -9,55 +9,201 @@ internal sealed class CashFlowReadService(ISqlConnectionFactory connectionFactor
     public async Task<CashFlowResponse> SearchAsync(Guid tenantId, SearchCashFlowQuery query, CancellationToken cancellationToken)
     {
         const string sql = """
-            SET NOCOUNT ON;
-            SELECT t.* INTO #CashFlow
-            FROM (
-                SELECT p.Id AS PaymentId, CAST('Receipt' AS varchar(7)) AS Direction,
-                    i.Id AS InvoiceId, i.InvoiceNumber, i.CustomerId AS PartnerId,
-                    COALESCE(c.Name,CONVERT(nvarchar(36),i.CustomerId)) AS PartnerName,
-                    i.SalesOrderId AS RelatedId, p.PaidAtUtc, p.Amount, p.Currency,
-                    p.Reference, p.Method, p.Notes,
-                    CASE WHEN i.Status IN (1,2,3) AND p.Amount>0 AND p.Currency=i.Currency THEN 1 ELSE 0 END AS IsValid
-                FROM finance.CustomerPayments p
-                JOIN finance.CustomerInvoices i ON i.Id=p.CustomerInvoiceId AND i.TenantId=@TenantId
-                LEFT JOIN partners.Customers c ON c.Id=i.CustomerId AND c.TenantId=i.TenantId
-                WHERE p.PaidAtUtc>=@FromUtc AND p.PaidAtUtc<@ToUtc
-                UNION ALL
-                SELECT p.Id, 'Payment', i.Id, i.InvoiceNumber, i.SupplierId,
-                    COALESCE(s.Name,CONVERT(nvarchar(36),i.SupplierId)),
-                    i.ShipmentId, p.PaidAtUtc, p.Amount, p.Currency, p.Reference, p.Method, p.Notes,
-                    CASE WHEN i.Status IN (1,2,3) AND p.Amount>0 AND p.Currency=i.Currency THEN 1 ELSE 0 END
-                FROM finance.SupplierPayments p
-                JOIN finance.SupplierInvoices i ON i.Id=p.SupplierInvoiceId AND i.TenantId=@TenantId
-                LEFT JOIN partners.Suppliers s ON s.Id=i.SupplierId AND s.TenantId=i.TenantId
-                WHERE p.PaidAtUtc>=@FromUtc AND p.PaidAtUtc<@ToUtc
-            ) t
-            WHERE (@Currency IS NULL OR t.Currency=@Currency)
-              AND (@Direction IS NULL OR t.Direction=@Direction)
-              AND (@Search IS NULL OR CHARINDEX(@Search,t.InvoiceNumber)>0
-                OR CHARINDEX(@Search,t.PartnerName)>0 OR CHARINDEX(@Search,t.Reference)>0);
+            SET
+            NOCOUNT ON;
 
-            SELECT Currency,
-                CAST(SUM(CASE WHEN Direction='Receipt' THEN Amount ELSE 0 END) AS decimal(28,2)) AS Received,
-                CAST(SUM(CASE WHEN Direction='Payment' THEN Amount ELSE 0 END) AS decimal(28,2)) AS Paid,
-                SUM(CASE WHEN Direction='Receipt' THEN 1 ELSE 0 END) AS ReceiptCount,
-                SUM(CASE WHEN Direction='Payment' THEN 1 ELSE 0 END) AS PaymentCount
-            FROM #CashFlow WHERE IsValid=1 GROUP BY Currency ORDER BY Currency;
+            SELECT
+                t.*
+            INTO
+                #CashFlow
+            FROM
+                (
+                    SELECT
+                        p.Id AS PaymentId,
+                        CAST('Receipt' AS varchar(7)) AS Direction,
+                        i.Id AS InvoiceId,
+                        i.InvoiceNumber,
+                        i.CustomerId AS PartnerId,
+                        COALESCE(c.Name, CONVERT(nvarchar(36), i.CustomerId)) AS PartnerName,
+                        i.SalesOrderId AS RelatedId,
+                        p.PaidAtUtc,
+                        p.Amount,
+                        p.Currency,
+                        p.Reference,
+                        p.Method,
+                        p.Notes,
+                        CASE
+                            WHEN i.Status IN (1, 2, 3)
+                            AND p.Amount > 0
+                            AND p.Currency = i.Currency THEN 1
+                            ELSE 0
+                        END AS IsValid
+                    FROM
+                        finance.CustomerPayments p
+                        JOIN finance.CustomerInvoices i ON i.Id = p.CustomerInvoiceId
+                        AND i.TenantId = @TenantId
+                        LEFT JOIN partners.Customers c ON c.Id = i.CustomerId
+                        AND c.TenantId = i.TenantId
+                    WHERE
+                        p.PaidAtUtc >= @FromUtc
+                        AND p.PaidAtUtc < @ToUtc
+                    UNION ALL
+                    SELECT
+                        p.Id,
+                        'Payment',
+                        i.Id,
+                        i.InvoiceNumber,
+                        i.SupplierId,
+                        COALESCE(s.Name, CONVERT(nvarchar(36), i.SupplierId)),
+                        i.ShipmentId,
+                        p.PaidAtUtc,
+                        p.Amount,
+                        p.Currency,
+                        p.Reference,
+                        p.Method,
+                        p.Notes,
+                        CASE
+                            WHEN i.Status IN (1, 2, 3)
+                            AND p.Amount > 0
+                            AND p.Currency = i.Currency THEN 1
+                            ELSE 0
+                        END
+                    FROM
+                        finance.SupplierPayments p
+                        JOIN finance.SupplierInvoices i ON i.Id = p.SupplierInvoiceId
+                        AND i.TenantId = @TenantId
+                        LEFT JOIN partners.Suppliers s ON s.Id = i.SupplierId
+                        AND s.TenantId = i.TenantId
+                    WHERE
+                        p.PaidAtUtc >= @FromUtc
+                        AND p.PaidAtUtc < @ToUtc
+                ) t
+            WHERE
+                (
+                    @Currency IS NULL
+                    OR t.Currency = @Currency
+                )
+                AND (
+                    @Direction IS NULL
+                    OR t.Direction = @Direction
+                )
+                AND (
+                    @Search IS NULL
+                    OR CHARINDEX(@Search, t.InvoiceNumber) > 0
+                    OR CHARINDEX(@Search, t.PartnerName) > 0
+                    OR CHARINDEX(@Search, t.Reference) > 0
+                );
 
-            SELECT Currency, TODATETIMEOFFSET(CAST(CONVERT(date,SWITCHOFFSET(PaidAtUtc,'+00:00')) AS datetime2),'+00:00') AS DayUtc,
-                CAST(SUM(CASE WHEN Direction='Receipt' THEN Amount ELSE 0 END) AS decimal(28,2)) AS Received,
-                CAST(SUM(CASE WHEN Direction='Payment' THEN Amount ELSE 0 END) AS decimal(28,2)) AS Paid
-            FROM #CashFlow WHERE IsValid=1
-            GROUP BY Currency,CONVERT(date,SWITCHOFFSET(PaidAtUtc,'+00:00'))
-            ORDER BY DayUtc,Currency;
+            SELECT
+                Currency,
+                CAST(
+                    SUM(
+                        CASE
+                            WHEN Direction = 'Receipt' THEN Amount
+                            ELSE 0
+                        END
+                    ) AS decimal(28, 2)
+                ) AS Received,
+                CAST(
+                    SUM(
+                        CASE
+                            WHEN Direction = 'Payment' THEN Amount
+                            ELSE 0
+                        END
+                    ) AS decimal(28, 2)
+                ) AS Paid,
+                SUM(
+                    CASE
+                        WHEN Direction = 'Receipt' THEN 1
+                        ELSE 0
+                    END
+                ) AS ReceiptCount,
+                SUM(
+                    CASE
+                        WHEN Direction = 'Payment' THEN 1
+                        ELSE 0
+                    END
+                ) AS PaymentCount
+            FROM
+                #CashFlow
+            WHERE
+                IsValid = 1
+            GROUP BY
+                Currency
+            ORDER BY
+                Currency;
 
-            SELECT PaymentId,Direction,InvoiceId,InvoiceNumber,PartnerId,PartnerName,RelatedId,PaidAtUtc,Amount,Currency,Reference,Method,Notes
-            FROM #CashFlow WHERE IsValid=1
-            ORDER BY PaidAtUtc DESC,Direction,PaymentId
-            OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;
+            SELECT
+                Currency,
+                TODATETIMEOFFSET(CAST(CONVERT(date, SWITCHOFFSET(PaidAtUtc, '+00:00')) AS datetime2), '+00:00') AS DayUtc,
+                CAST(
+                    SUM(
+                        CASE
+                            WHEN Direction = 'Receipt' THEN Amount
+                            ELSE 0
+                        END
+                    ) AS decimal(28, 2)
+                ) AS Received,
+                CAST(
+                    SUM(
+                        CASE
+                            WHEN Direction = 'Payment' THEN Amount
+                            ELSE 0
+                        END
+                    ) AS decimal(28, 2)
+                ) AS Paid
+            FROM
+                #CashFlow
+            WHERE
+                IsValid = 1
+            GROUP BY
+                Currency,
+                CONVERT(date, SWITCHOFFSET(PaidAtUtc, '+00:00'))
+            ORDER BY
+                DayUtc,
+                Currency;
 
-            SELECT COUNT(*) FROM #CashFlow WHERE IsValid=1;
-            SELECT COUNT(*) FROM #CashFlow WHERE IsValid=0;
+            SELECT
+                PaymentId,
+                Direction,
+                InvoiceId,
+                InvoiceNumber,
+                PartnerId,
+                PartnerName,
+                RelatedId,
+                PaidAtUtc,
+                Amount,
+                Currency,
+                Reference,
+                Method,
+                Notes
+            FROM
+                #CashFlow
+            WHERE
+                IsValid = 1
+            ORDER BY
+                PaidAtUtc DESC,
+                Direction,
+                PaymentId
+            OFFSET
+                @Offset ROWS
+            FETCH NEXT
+                @PageSize ROWS ONLY;
+
+            SELECT
+                COUNT(*)
+            FROM
+                #CashFlow
+            WHERE
+                IsValid = 1;
+
+            SELECT
+                COUNT(*)
+            FROM
+                #CashFlow
+            WHERE
+                IsValid = 0;
+
             DROP TABLE #CashFlow;
             """;
 
