@@ -1,3 +1,4 @@
+using CrateSync.Platform.Sales.Application.Orders.ConfirmOrder;
 using CrateSync.Platform.Api.Authorization;
 using CrateSync.Platform.Api.ExceptionHandling;
 using CrateSync.Platform.Api.Tenancy;
@@ -100,6 +101,7 @@ builder.Services.AddAuthorization(options =>
 
 builder.Services.AddScoped<ITenantContext, HttpTenantContext>();
 builder.Services.AddScoped<ICurrentTenantAccessService, CurrentTenantAccessService>();
+builder.Services.AddScoped<ISalesCreditOverrideAuthorization, SalesCreditOverrideAuthorization>();
 builder.Services.AddScoped<IAuthorizationHandler, TenantAdminAuthorizationHandler>();
 builder.Services.AddSingleton(TimeProvider.System);
 
