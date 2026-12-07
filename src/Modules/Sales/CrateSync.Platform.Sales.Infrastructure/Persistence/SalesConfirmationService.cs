@@ -32,8 +32,14 @@ internal sealed class SalesConfirmationService(
             var sqlTransaction = transaction.GetDbTransaction();
             var lockResult = await connection.ExecuteScalarAsync<int>(new CommandDefinition("""
                 DECLARE @result int;
-                EXEC @result = sys.sp_getapplock @Resource=@Resource, @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=10000;
-                SELECT @result;
+
+                EXEC @result = sys.sp_getapplock @Resource = @Resource,
+                @LockMode = 'Exclusive',
+                @LockOwner = 'Transaction',
+                @LockTimeout = 10000;
+
+                SELECT
+                    @result;
                 """, new { Resource = $"CrateSync:Credit:{tenantId:N}" }, sqlTransaction, cancellationToken: ct));
             if (lockResult < 0)
                 return Result.Failure(SalesErrors.Conflict("Credit check busy. Retry confirmation."));
@@ -57,8 +63,14 @@ internal sealed class SalesConfirmationService(
             {
                 var currency = order.Lines.First().UnitPrice.Currency.Code;
                 var creditLimit = await connection.QuerySingleOrDefaultAsync<decimal?>(new CommandDefinition("""
-                    SELECT CreditLimit FROM finance.CustomerCreditPolicies
-                    WHERE TenantId=@TenantId AND CustomerId=@CustomerId AND Currency=@Currency;
+                    SELECT
+                        CreditLimit
+                    FROM
+                        finance.CustomerCreditPolicies
+                    WHERE
+                        TenantId = @TenantId
+                        AND CustomerId = @CustomerId
+                        AND Currency = @Currency;
                     """, new
                     {
                         TenantId = tenantId,
@@ -68,20 +80,77 @@ internal sealed class SalesConfirmationService(
                 if (creditLimit.HasValue)
                 {
                     var exposure = await connection.QuerySingleAsync<decimal>(new CommandDefinition("""
-                        SELECT CAST(COALESCE((
-                            SELECT SUM(CASE WHEN COALESCE(l.Total,0)-COALESCE(cr.Total,0)>COALESCE(p.Total,0) THEN COALESCE(l.Total,0)-COALESCE(cr.Total,0)-COALESCE(p.Total,0) ELSE 0 END)
-                            FROM finance.CustomerInvoices i
-                            OUTER APPLY (SELECT SUM(Quantity*UnitPrice) AS Total FROM finance.CustomerInvoiceLines WHERE CustomerInvoiceId=i.Id) l
-                            OUTER APPLY (SELECT SUM(Amount) AS Total FROM finance.CustomerPayments WHERE CustomerInvoiceId=i.Id) p
-                            OUTER APPLY (SELECT SUM(Amount) AS Total FROM finance.CustomerCreditNotes WHERE CustomerInvoiceId=i.Id) cr
-                            WHERE i.TenantId=@TenantId AND i.CustomerId=@CustomerId AND i.Currency=@Currency AND i.Status IN (1,2,3)
-                        ),0)+COALESCE((
-                            SELECT SUM(l.Quantity*l.UnitPrice)
-                            FROM sales.SalesOrders o JOIN sales.SalesOrderLines l ON l.SalesOrderId=o.Id
-                            WHERE o.TenantId=@TenantId AND o.CustomerId=@CustomerId AND o.Id<>@OrderId AND l.Currency=@Currency
-                              AND o.Status IN (2,3,4,5)
-                              AND NOT EXISTS (SELECT 1 FROM finance.CustomerInvoices i WHERE i.TenantId=o.TenantId AND i.SalesOrderId=o.Id AND i.Status<>4)
-                        ),0) AS decimal(28,2));
+                        SELECT
+                            CAST(
+                                COALESCE(
+                                    (
+                                        SELECT
+                                            SUM(
+                                                CASE
+                                                    WHEN COALESCE(l.Total, 0) - COALESCE(cr.Total, 0) > COALESCE(p.Total, 0) THEN COALESCE(l.Total, 0) - COALESCE(cr.Total, 0) - COALESCE(p.Total, 0)
+                                                    ELSE 0
+                                                END
+                                            )
+                                        FROM
+                                            finance.CustomerInvoices i
+                                            OUTER APPLY (
+                                                SELECT
+                                                    SUM(Quantity * UnitPrice) AS Total
+                                                FROM
+                                                    finance.CustomerInvoiceLines
+                                                WHERE
+                                                    CustomerInvoiceId = i.Id
+                                            ) l
+                                            OUTER APPLY (
+                                                SELECT
+                                                    SUM(Amount) AS Total
+                                                FROM
+                                                    finance.CustomerPayments
+                                                WHERE
+                                                    CustomerInvoiceId = i.Id
+                                            ) p
+                                            OUTER APPLY (
+                                                SELECT
+                                                    SUM(Amount) AS Total
+                                                FROM
+                                                    finance.CustomerCreditNotes
+                                                WHERE
+                                                    CustomerInvoiceId = i.Id
+                                            ) cr
+                                        WHERE
+                                            i.TenantId = @TenantId
+                                            AND i.CustomerId = @CustomerId
+                                            AND i.Currency = @Currency
+                                            AND i.Status IN (1, 2, 3)
+                                    ),
+                                    0
+                                ) + COALESCE(
+                                    (
+                                        SELECT
+                                            SUM(l.Quantity * l.UnitPrice)
+                                        FROM
+                                            sales.SalesOrders o
+                                            JOIN sales.SalesOrderLines l ON l.SalesOrderId = o.Id
+                                        WHERE
+                                            o.TenantId = @TenantId
+                                            AND o.CustomerId = @CustomerId
+                                            AND o.Id <> @OrderId
+                                            AND l.Currency = @Currency
+                                            AND o.Status IN (2, 3, 4, 5)
+                                            AND NOT EXISTS (
+                                                SELECT
+                                                    1
+                                                FROM
+                                                    finance.CustomerInvoices i
+                                                WHERE
+                                                    i.TenantId = o.TenantId
+                                                    AND i.SalesOrderId = o.Id
+                                                    AND i.Status <> 4
+                                            )
+                                    ),
+                                    0
+                                ) AS decimal(28, 2)
+                            );
                         """, new
                         {
                             TenantId = tenantId,
@@ -99,9 +168,34 @@ internal sealed class SalesConfirmationService(
                             !string.Equals(command.ApprovedCurrency, currency, StringComparison.OrdinalIgnoreCase))
                             return Result.Failure(SalesErrors.Conflict("Credit override no longer matches this order. Review the latest order and approve again."));
                         await connection.ExecuteAsync(new CommandDefinition("""
-                            INSERT INTO finance.CreditOverrideAudit
-                                (Id,TenantId,CustomerId,SalesOrderId,Currency,CreditLimit,ExposureBefore,OrderAmount,ApprovedBy,Reason,ApprovedAtUtc)
-                            VALUES (@Id,@TenantId,@CustomerId,@OrderId,@Currency,@CreditLimit,@ExposureBefore,@OrderAmount,@ApprovedBy,@Reason,@ApprovedAtUtc);
+                            INSERT INTO
+                                finance.CreditOverrideAudit (
+                                    Id,
+                                    TenantId,
+                                    CustomerId,
+                                    SalesOrderId,
+                                    Currency,
+                                    CreditLimit,
+                                    ExposureBefore,
+                                    OrderAmount,
+                                    ApprovedBy,
+                                    Reason,
+                                    ApprovedAtUtc
+                                )
+                            VALUES
+                                (
+                                    @Id,
+                                    @TenantId,
+                                    @CustomerId,
+                                    @OrderId,
+                                    @Currency,
+                                    @CreditLimit,
+                                    @ExposureBefore,
+                                    @OrderAmount,
+                                    @ApprovedBy,
+                                    @Reason,
+                                    @ApprovedAtUtc
+                                );
                             """, new { Id = Guid.NewGuid(), TenantId = tenantId, order.CustomerId, OrderId = order.Id.Value, Currency = currency, CreditLimit = creditLimit.Value,
                                 ExposureBefore = exposure, OrderAmount = order.TotalAmount, ApprovedBy = command.OverrideActor.Value, Reason = command.OverrideReason.Trim(), ApprovedAtUtc = now }, sqlTransaction, cancellationToken: ct));
                     }
