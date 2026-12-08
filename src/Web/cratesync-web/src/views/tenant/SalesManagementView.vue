@@ -485,6 +485,10 @@ async function transition(operation: string) {
     await selectOrder(id)
   })
 }
+function selectStock(id: string) {
+  stockId.value = id
+  quantity.value = 1
+}
 </script>
 <template>
   <section class="page-stack sales-page">
@@ -976,10 +980,7 @@ async function transition(operation: string) {
               :class="{ chosen: stockId === s.id }"
               :aria-pressed="stockId === s.id"
               :disabled="busy"
-              @click="
-                stockId = s.id
-                quantity = 1
-              "
+              @click="selectStock(s.id)"
             >
               <strong>{{ s.productName }} / {{ s.varietyName }}</strong
               ><small
