@@ -22,6 +22,14 @@ namespace CrateSync.Platform.Invoicing.Infrastructure.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("CrateSync.Platform.Invoicing.Domain.Numbering.InvoiceSequence", b =>
+            {
+                b.Property<Guid>("TenantId").HasColumnType("uniqueidentifier");
+                b.Property<long>("LastNumber").HasColumnType("bigint");
+                b.HasKey("TenantId");
+                b.ToTable("InvoiceSequences", "invoicing");
+            });
+
             modelBuilder.Entity("CrateSync.Platform.Invoicing.Domain.Invoices.CustomerInvoice", b =>
             {
                 b.Property<Guid>("Id").HasColumnType("uniqueidentifier");

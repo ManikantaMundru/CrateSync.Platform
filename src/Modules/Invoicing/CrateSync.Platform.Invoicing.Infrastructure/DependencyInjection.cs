@@ -22,6 +22,7 @@ public static class DependencyInjection
         services.AddScoped<ICustomerInvoiceRepository, CustomerInvoiceRepository>();
         services.AddScoped<IInvoicingUnitOfWork, InvoicingUnitOfWork>();
         services.AddScoped<ICustomerInvoiceProvider, CustomerInvoiceProvider>();
+        services.AddScoped<IInvoiceIssuanceService, InvoiceIssuanceService>();
         return services;
     }
 }

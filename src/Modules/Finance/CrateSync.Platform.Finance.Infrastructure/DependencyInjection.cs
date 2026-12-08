@@ -56,7 +56,7 @@ public static class DependencyInjection
         services.AddScoped<ICustomerCreditService, CustomerCreditService>();
         services.AddScoped<ICreditNoteService, CreditNoteService>();
         services.AddScoped<IFinanceSettingsService, FinanceSettingsService>();
-        services.AddScoped<ICustomerInvoiceIssuanceService, CustomerInvoiceIssuanceService>();
+        services.AddScoped<IInvoiceIssuanceCompatibility, InvoiceIssuanceCompatibility>();
         services.AddScoped<IInvoiceDocumentService, InvoiceDocumentService>();
         services.AddDocumentRendering();
         services.AddSingleton<IInvoicePdfRenderer, InvoicePdfRenderer>();

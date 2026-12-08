@@ -1,6 +1,8 @@
 using CrateSync.Platform.Sales.Application.Orders.ConfirmOrder;
 using CrateSync.Platform.Api.Authorization;
 using CrateSync.Platform.Api.Background;
+using CrateSync.Platform.Api.Orchestration;
+using CrateSync.Platform.IntegrationContracts.Sales;
 using CrateSync.Platform.Api.ExceptionHandling;
 using CrateSync.Platform.Api.Tenancy;
 using CrateSync.Platform.BuildingBlocks.Application;
@@ -134,6 +136,7 @@ builder.Services.AddFinanceInfrastructure(builder.Configuration);
 
 builder.Services.AddInvoicingApplication();
 builder.Services.AddInvoicingInfrastructure(builder.Configuration);
+builder.Services.AddScoped<INotificationHandler<SalesOrderFulfilledIntegrationEvent>, SalesOrderInvoiceIssuanceHandler>();
 
 builder.Services.AddTenancyApplication();
 builder.Services.AddTenancyInfrastructure(builder.Configuration);
