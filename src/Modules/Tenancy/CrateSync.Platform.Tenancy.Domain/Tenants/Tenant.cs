@@ -28,6 +28,14 @@ public sealed class Tenant : AggregateRoot<TenantId>
     }
 
     public string Name { get; private set; }
+    public string? LegalName { get; private set; }
+    public string? RegistrationNumber { get; private set; }
+    public string? TaxNumber { get; private set; }
+    public string? BillingAddress { get; private set; }
+    public string? Email { get; private set; }
+    public string? Phone { get; private set; }
+    public string? LogoUrl { get; private set; }
+    public string? BrandColour { get; private set; }
     public TenantStatus Status { get; private set; }
     public DateTimeOffset CreatedAtUtc { get; private set; }
     public DateTimeOffset UpdatedAtUtc { get; private set; }
@@ -43,6 +51,41 @@ public sealed class Tenant : AggregateRoot<TenantId>
     {
         Name = NormalizeName(name);
         UpdatedAtUtc = occurredAtUtc;
+    }
+
+    public void UpdateCompanySettings(
+        string? legalName,
+        string? registrationNumber,
+        string? taxNumber,
+        string? billingAddress,
+        string? email,
+        string? phone,
+        string? logoUrl,
+        string? brandColour,
+        DateTimeOffset occurredAtUtc)
+    {
+        LegalName = NormalizeOptional(legalName, 200);
+        RegistrationNumber = NormalizeOptional(registrationNumber, 100);
+        TaxNumber = NormalizeOptional(taxNumber, 100);
+        BillingAddress = NormalizeOptional(billingAddress, 500);
+        Email = NormalizeOptional(email, 254);
+        Phone = NormalizeOptional(phone, 50);
+        LogoUrl = NormalizeOptional(logoUrl, 1000);
+        BrandColour = NormalizeOptional(brandColour, 7);
+        UpdatedAtUtc = occurredAtUtc;
+    }
+
+    private static string? NormalizeOptional(string? value, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+
+        value = value.Trim();
+
+        if (value.Length > maxLength)
+            throw new ArgumentException($"Value cannot exceed {maxLength} characters.");
+
+        return value;
     }
 
     public void Activate(DateTimeOffset occurredAtUtc)

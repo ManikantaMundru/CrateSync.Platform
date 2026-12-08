@@ -5,4 +5,12 @@ public sealed record TenantResponse(
     string Name,
     string Status,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc,
+    string? LegalName = null,
+    string? RegistrationNumber = null,
+    string? TaxNumber = null,
+    string? BillingAddress = null,
+    string? Email = null,
+    string? Phone = null,
+    string? LogoUrl = null,
+    string? BrandColour = null);
