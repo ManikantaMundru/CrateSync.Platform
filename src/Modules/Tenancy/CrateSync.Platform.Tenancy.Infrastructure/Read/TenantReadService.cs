@@ -23,7 +23,15 @@ internal sealed class TenantReadService(
                     WHEN 2 THEN 'Inactive'
                 END AS Status,
                 CreatedAtUtc,
-                UpdatedAtUtc
+                UpdatedAtUtc,
+                LegalName,
+                RegistrationNumber,
+                TaxNumber,
+                BillingAddress,
+                Email,
+                Phone,
+                LogoUrl,
+                BrandColour
             FROM tenancy.Tenants
             WHERE Id = @TenantId;
             """;

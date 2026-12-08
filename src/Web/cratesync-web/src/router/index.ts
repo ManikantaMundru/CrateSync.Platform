@@ -67,6 +67,16 @@ export const router = createRouter({
           },
         },
         {
+          path: 'tenant/:tenantId/settings',
+          name: 'tenant-settings',
+          component: () => import('@/views/tenant/TenantSettingsView.vue'),
+          meta: {
+            requiresTenant: true,
+            requiresTenantAdmin: true,
+            title: 'Company Settings',
+          },
+        },
+        {
           path: 'tenant/:tenantId/users',
           name: 'organisation-users',
           component: () =>
