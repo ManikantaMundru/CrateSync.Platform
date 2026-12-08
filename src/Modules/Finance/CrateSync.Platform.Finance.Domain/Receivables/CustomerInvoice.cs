@@ -71,9 +71,12 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
         DateTimeOffset invoiceDateUtc,
         DateTimeOffset createdAtUtc, int? paymentTermsDays = null)
     {
-        if (tenantId == Guid.Empty) throw new ArgumentException("Tenant ID is required.", nameof(tenantId));
-        if (customerId == Guid.Empty) throw new ArgumentException("Customer ID is required.", nameof(customerId));
-        if (salesOrderId == Guid.Empty) throw new ArgumentException("Sales order ID is required.", nameof(salesOrderId));
+        if (tenantId == Guid.Empty)
+            throw new ArgumentException("Tenant ID is required.", nameof(tenantId));
+        if (customerId == Guid.Empty)
+            throw new ArgumentException("Customer ID is required.", nameof(customerId));
+        if (salesOrderId == Guid.Empty)
+            throw new ArgumentException("Sales order ID is required.", nameof(salesOrderId));
 
         var invoice = new CustomerInvoice(
             CustomerInvoiceId.New(),
@@ -129,11 +132,22 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
         if (amount <= 0)
             throw new ArgumentOutOfRangeException(nameof(amount), "Payment must be greater than zero.");
 
-        if (decimal.Round(amount, 2) != amount) throw new InvalidOperationException("Payment must have at most two decimal places.");
-        if (string.IsNullOrWhiteSpace(reference) || reference.Trim().Length > 100) throw new InvalidOperationException("A valid payment reference is required.");
-        if (_payments.Any(p => string.Equals(p.Reference, reference.Trim(), StringComparison.OrdinalIgnoreCase))) throw new InvalidOperationException("Payment reference already recorded for this invoice.");
-        if (method is not null && method is not ("Cash" or "BankTransfer" or "UPI" or "Cheque" or "Other")) throw new InvalidOperationException("Invalid payment method.");
-        if (notes?.Length > 500) throw new InvalidOperationException("Notes cannot exceed 500 characters.");
+        if (decimal.Round(amount, 2) != amount)
+            throw new InvalidOperationException("Payment must have at most two decimal places.");
+        if (string.IsNullOrWhiteSpace(reference)
+            || reference.Trim().Length > 100)
+            throw new InvalidOperationException("A valid payment reference is required.");
+        if (_payments.Any(p => string.Equals(
+            p.Reference,
+            reference.Trim(),
+            StringComparison.OrdinalIgnoreCase
+        )))
+            throw new InvalidOperationException("Payment reference already recorded for this invoice.");
+        if (method is not null
+            && method is not ("Cash" or "BankTransfer" or "UPI" or "Cheque" or "Other"))
+            throw new InvalidOperationException("Invalid payment method.");
+        if (notes?.Length > 500)
+            throw new InvalidOperationException("Notes cannot exceed 500 characters.");
         if (amount > OutstandingAmount)
             throw new InvalidOperationException("Payment exceeds the outstanding invoice amount.");
 
@@ -169,12 +183,13 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
 
     public void IssueCreditNote(CustomerCreditNote note, int originalQuantity, decimal originalLineTotal)
     {
-        if (Status == InvoiceStatus.Void) throw new InvalidOperationException("A void invoice cannot be credited.");
-        if (_creditNotes.Any(x=>string.Equals(x.Reference,note.Reference,StringComparison.OrdinalIgnoreCase)))
+        if (Status == InvoiceStatus.Void)
+            throw new InvalidOperationException("A void invoice cannot be credited.");
+        if (_creditNotes.Any(x => string.Equals(x.Reference, note.Reference, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("Credit note reference already used on this invoice.");
-        var previous = _creditNotes.Where(x=>x.SalesOrderLineId==note.SalesOrderLineId).ToArray();
-        if (note.ReturnedQuantity > originalQuantity - previous.Sum(x=>x.ReturnedQuantity) ||
-            note.Amount > originalLineTotal - previous.Sum(x=>x.Amount) || note.Amount > NetAmount)
+        var previous = _creditNotes.Where(x => x.SalesOrderLineId == note.SalesOrderLineId).ToArray();
+        if (note.ReturnedQuantity > originalQuantity - previous.Sum(x => x.ReturnedQuantity) ||
+            note.Amount > originalLineTotal - previous.Sum(x => x.Amount) || note.Amount > NetAmount)
             throw new InvalidOperationException("Credit exceeds the remaining original sale quantity or value.");
         _creditNotes.Add(note);
         UpdatedAtUtc = note.IssuedAtUtc;
@@ -196,7 +211,11 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
 
     private void RecalculateStatus()
     {
-        if (NetAmount <= AmountPaid) { Status = InvoiceStatus.Paid; return; }
+        if (NetAmount <= AmountPaid)
+        {
+            Status = InvoiceStatus.Paid;
+            return;
+        }
         Status = AmountPaid switch
         {
             <= 0 => InvoiceStatus.Pending,

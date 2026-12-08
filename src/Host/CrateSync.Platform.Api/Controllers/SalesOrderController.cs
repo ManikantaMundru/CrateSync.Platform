@@ -100,11 +100,23 @@ public sealed class SalesOrderController(
     public async Task<IActionResult> AddBatchLine(Guid id, [FromBody] AddBatchLineRequest request, CancellationToken cancellationToken)
     {
         var order = await sender.Send(new GetSalesOrderQuery(id), cancellationToken);
-        if (order.IsFailure) return this.ToProblem(order.Error);
-        if (!await accessService.CanAdminWarehouseAsync(order.Value.WarehouseId, cancellationToken)) return Forbid();
-        if (request.BatchId == Guid.Empty || request.Quantity <= 0 || string.IsNullOrWhiteSpace(request.OriginCountry)) return BadRequest();
-        var stock = await sender.Send(new GetStockQuery(order.Value.WarehouseId, request.ProductVarietyId, request.OriginCountry, request.BatchId), cancellationToken);
-        if (stock.IsFailure) return this.ToProblem(stock.Error);
+        if (order.IsFailure)
+            return this.ToProblem(order.Error);
+        if (!await accessService.CanAdminWarehouseAsync(order.Value.WarehouseId, cancellationToken))
+            return Forbid();
+        if (request.BatchId == Guid.Empty || request.Quantity <= 0 || string.IsNullOrWhiteSpace(request.OriginCountry))
+            return BadRequest();
+        var stock = await sender.Send(
+            new GetStockQuery(
+                order.Value.WarehouseId,
+                request.ProductVarietyId,
+                request.OriginCountry,
+                request.BatchId
+            ),
+            cancellationToken
+        );
+        if (stock.IsFailure)
+            return this.ToProblem(stock.Error);
         var row = stock.Value;
         if (row.Available < request.Quantity || row.SellingPrice is not > 0 || string.IsNullOrWhiteSpace(row.SellingCurrency) ||
             string.IsNullOrWhiteSpace(row.BatchCode) || (row.PackWeightKg.HasValue == row.FruitsPerPack.HasValue))
@@ -114,17 +126,29 @@ public sealed class SalesOrderController(
         return result.IsFailure ? this.ToProblem(result.Error) : StatusCode(201, result.Value);
     }
 
-    public sealed record FifoOrderRequest(Guid ProductVarietyId, string OriginCountry, int Quantity, decimal? PackWeightKg, int? FruitsPerPack, string Currency);
+    public sealed record FifoOrderRequest(
+        Guid ProductVarietyId,
+        string OriginCountry,
+        int Quantity,
+        decimal? PackWeightKg,
+        int? FruitsPerPack,
+        string Currency
+    );
     public sealed record ApplyFifoOrderRequest(FifoOrderRequest Selection, IReadOnlyCollection<FifoAllocationLine> ExpectedLines);
 
     [HttpPost("{id:guid}/fifo-preview")]
     public async Task<IActionResult> PreviewFifo(Guid id, [FromBody] FifoOrderRequest request, CancellationToken cancellationToken)
     {
         var order = await sender.Send(new GetSalesOrderQuery(id), cancellationToken);
-        if (order.IsFailure) return this.ToProblem(order.Error);
-        if (!await accessService.CanAdminWarehouseAsync(order.Value.WarehouseId, cancellationToken)) return Forbid();
-        if (!ValidFifo(request)) return BadRequest(new { title = "Invalid FIFO selection." });
-        if (order.Value.Status != "Draft" || (order.Value.Currency is not null && order.Value.Currency != request.Currency.Trim().ToUpperInvariant()))
+        if (order.IsFailure)
+            return this.ToProblem(order.Error);
+        if (!await accessService.CanAdminWarehouseAsync(order.Value.WarehouseId, cancellationToken))
+            return Forbid();
+        if (!ValidFifo(request))
+            return BadRequest(new { title = "Invalid FIFO selection." });
+        if (order.Value.Status != "Draft"
+            || (order.Value.Currency is not null
+            && order.Value.Currency != request.Currency.Trim().ToUpperInvariant()))
             return Conflict(new { title = "FIFO requires a draft order with matching currency." });
         return Ok(await sender.Send(BuildFifoQuery(order.Value, request), cancellationToken));
     }
@@ -133,17 +157,45 @@ public sealed class SalesOrderController(
     public async Task<IActionResult> ApplyFifo(Guid id, [FromBody] ApplyFifoOrderRequest request, CancellationToken cancellationToken)
     {
         var order = await sender.Send(new GetSalesOrderQuery(id), cancellationToken);
-        if (order.IsFailure) return this.ToProblem(order.Error);
-        if (!await accessService.CanAdminWarehouseAsync(order.Value.WarehouseId, cancellationToken)) return Forbid();
-        if (request.Selection is null || !ValidFifo(request.Selection) || request.ExpectedLines is null) return BadRequest(new { title = "Invalid FIFO selection." });
+        if (order.IsFailure)
+            return this.ToProblem(order.Error);
+        if (!await accessService.CanAdminWarehouseAsync(order.Value.WarehouseId, cancellationToken))
+            return Forbid();
+        if (request.Selection is null
+            || !ValidFifo(request.Selection)
+            || request.ExpectedLines is null)
+            return BadRequest(new { title = "Invalid FIFO selection." });
         var selection = request.Selection;
-        if (order.Value.Status != "Draft" || (order.Value.Currency is not null && order.Value.Currency != selection.Currency.Trim().ToUpperInvariant()))
+        if (order.Value.Status != "Draft"
+            || (order.Value.Currency is not null
+            && order.Value.Currency != selection.Currency.Trim().ToUpperInvariant()))
             return Conflict(new { title = "FIFO requires a draft order with matching currency." });
         var plan = await sender.Send(BuildFifoQuery(order.Value, selection), cancellationToken);
         if (plan.Shortfall != 0 || !plan.Lines.SequenceEqual(request.ExpectedLines))
-            return Conflict(new { title = "Availability or selling prices changed, or stock is insufficient. Preview allocation again." });
-        var lines = plan.Lines.Select(x => new FifoSalesLine(x.BatchId, x.BatchCode!, x.Quantity, selection.PackWeightKg ?? (decimal)selection.FruitsPerPack!.Value, selection.FruitsPerPack, x.SellingPrice)).ToArray();
-        var result = await sender.Send(new AddFifoLinesCommand(id, order.Value.WarehouseId, selection.ProductVarietyId, selection.OriginCountry.Trim().ToUpperInvariant(), selection.Currency.Trim().ToUpperInvariant(), lines), cancellationToken);
+            return Conflict(new
+            {
+                title = "Availability or selling prices changed, or stock is insufficient. Preview allocation again."
+            });
+        var lines = plan.Lines
+            .Select(x => new FifoSalesLine(
+            x.BatchId,
+            x.BatchCode!,
+            x.Quantity,
+            selection.PackWeightKg ?? (decimal)selection.FruitsPerPack!.Value,
+            selection.FruitsPerPack,
+            x.SellingPrice
+        )).ToArray();
+        var result = await sender.Send(
+            new AddFifoLinesCommand(
+                id,
+                order.Value.WarehouseId,
+                selection.ProductVarietyId,
+                selection.OriginCountry.Trim().ToUpperInvariant(),
+                selection.Currency.Trim().ToUpperInvariant(),
+                lines
+            ),
+            cancellationToken
+        );
         return result.IsFailure ? this.ToProblem(result.Error) : NoContent();
     }
 
@@ -154,7 +206,10 @@ public sealed class SalesOrderController(
 
     private static PlanFifoAllocationQuery BuildFifoQuery(SalesOrderResponse order, FifoOrderRequest request) =>
         new(order.WarehouseId, request.ProductVarietyId, request.OriginCountry, request.Quantity, request.PackWeightKg, request.FruitsPerPack, request.Currency,
-            order.Lines.Where(l => l.ProductVarietyId == request.ProductVarietyId && l.OriginCountry == request.OriginCountry.Trim().ToUpperInvariant()).Select(l => l.BatchId).ToArray());
+            order.Lines
+                .Where(l => l.ProductVarietyId == request.ProductVarietyId
+                && l.OriginCountry == request.OriginCountry.Trim().ToUpperInvariant())
+                .Select(l => l.BatchId).ToArray());
 
     [HttpPut("{id:guid}/lines/{lineId:guid}")]
     public async Task<IActionResult> UpdateLine(
@@ -189,18 +244,38 @@ public sealed class SalesOrderController(
     public sealed record ChangeQuantityRequest(int Quantity);
 
     [HttpPatch("{id:guid}/lines/{lineId:guid}/quantity")]
-    public async Task<IActionResult> ChangeQuantity(Guid id, Guid lineId, [FromBody] ChangeQuantityRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> ChangeQuantity(
+        Guid id,
+        Guid lineId,
+        [FromBody] ChangeQuantityRequest request,
+        CancellationToken cancellationToken
+    )
     {
         var order = await sender.Send(new GetSalesOrderQuery(id), cancellationToken);
-        if (order.IsFailure) return this.ToProblem(order.Error);
-        if (!await accessService.CanAdminWarehouseAsync(order.Value.WarehouseId, cancellationToken)) return Forbid();
-        if (request.Quantity <= 0) return BadRequest(new { title = "Quantity must be positive." });
-        if (order.Value.Status != "Draft") return Conflict(new { title = "Only draft orders can be edited." });
+        if (order.IsFailure)
+            return this.ToProblem(order.Error);
+        if (!await accessService.CanAdminWarehouseAsync(order.Value.WarehouseId, cancellationToken))
+            return Forbid();
+        if (request.Quantity <= 0)
+            return BadRequest(new { title = "Quantity must be positive." });
+        if (order.Value.Status != "Draft")
+            return Conflict(new { title = "Only draft orders can be edited." });
         var line = order.Value.Lines.SingleOrDefault(x => x.Id == lineId);
-        if (line is null) return NotFound();
-        var stock = await sender.Send(new GetStockQuery(order.Value.WarehouseId, line.ProductVarietyId, line.OriginCountry, line.BatchId), cancellationToken);
-        if (stock.IsFailure) return this.ToProblem(stock.Error);
-        if (request.Quantity > stock.Value.Available) return Conflict(new { title = "Quantity exceeds available stock." });
+        if (line is null)
+            return NotFound();
+        var stock = await sender.Send(
+            new GetStockQuery(
+                order.Value.WarehouseId,
+                line.ProductVarietyId,
+                line.OriginCountry,
+                line.BatchId
+            ),
+            cancellationToken
+        );
+        if (stock.IsFailure)
+            return this.ToProblem(stock.Error);
+        if (request.Quantity > stock.Value.Available)
+            return Conflict(new { title = "Quantity exceeds available stock." });
         var result = await sender.Send(new ChangeSalesLineQuantityCommand(id, lineId, request.Quantity), cancellationToken);
         return result.IsFailure ? this.ToProblem(result.Error) : NoContent();
     }
@@ -257,13 +332,34 @@ public sealed class SalesOrderController(
     [HttpPatch("{id:guid}/confirm-credit-override")]
     public async Task<IActionResult> ConfirmCreditOverride(Guid id, CreditOverrideRequest request, CancellationToken cancellationToken)
     {
-        if (!await accessService.HasPermissionAsync(TenantPermission.ManageFinancialRoles,cancellationToken)) return Forbid();
-        var accessResult=await EnsureOrderOperationAccessAsync(id,cancellationToken);
-        if (accessResult is not null) return accessResult;
-        if (!Guid.TryParse(User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier),out var actor) || actor==Guid.Empty) return Forbid();
-        if (string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length>500 || request.OrderUpdatedAtUtc==default || request.OrderTotal<=0 || string.IsNullOrWhiteSpace(request.Currency))
-            return BadRequest(new { title="A valid reason and reviewed order amount/currency are required." });
-        var result=await sender.Send(new ConfirmSalesOrderCommand(id,actor,request.Reason,request.OrderTotal,request.Currency,request.OrderUpdatedAtUtc),cancellationToken);
+        if (!await accessService.HasPermissionAsync(TenantPermission.ManageFinancialRoles, cancellationToken))
+            return Forbid();
+        var accessResult = await EnsureOrderOperationAccessAsync(id, cancellationToken);
+        if (accessResult is not null)
+            return accessResult;
+        if (!Guid.TryParse(
+            User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier),
+            out var actor
+        )
+            || actor == Guid.Empty)
+            return Forbid();
+        if (string.IsNullOrWhiteSpace(request.Reason)
+            || request.Reason.Trim().Length > 500
+            || request.OrderUpdatedAtUtc == default
+            || request.OrderTotal <= 0
+            || string.IsNullOrWhiteSpace(request.Currency))
+            return BadRequest(new { title = "A valid reason and reviewed order amount/currency are required." });
+        var result = await sender.Send(
+            new ConfirmSalesOrderCommand(
+                id,
+                actor,
+                request.Reason,
+                request.OrderTotal,
+                request.Currency,
+                request.OrderUpdatedAtUtc
+            ),
+            cancellationToken
+        );
         return result.IsFailure ? this.ToProblem(result.Error) : NoContent();
     }
 

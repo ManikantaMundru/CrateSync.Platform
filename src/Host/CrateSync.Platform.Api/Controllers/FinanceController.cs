@@ -35,7 +35,8 @@ public sealed class FinanceController(
     [HttpGet("credit")]
     public async Task<IActionResult> GetCredit(CancellationToken cancellationToken)
     {
-        if (!await accessService.HasPermissionAsync(TenantPermission.ViewCosts, cancellationToken)) return Forbid();
+        if (!await accessService.HasPermissionAsync(TenantPermission.ViewCosts, cancellationToken))
+            return Forbid();
         return Ok(await sender.Send(new GetCreditReportQuery(), cancellationToken));
     }
 
@@ -44,15 +45,33 @@ public sealed class FinanceController(
     [HttpPut("credit/{customerId:guid}")]
     public async Task<IActionResult> SetCreditPolicy(Guid customerId, CreditPolicyRequest request, CancellationToken cancellationToken)
     {
-        if (!await accessService.HasPermissionAsync(TenantPermission.ManageFinance, cancellationToken)) return Forbid();
-        if (!Guid.TryParse(User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || actor == Guid.Empty) return Forbid();
+        if (!await accessService.HasPermissionAsync(TenantPermission.ManageFinance, cancellationToken))
+            return Forbid();
+        if (!Guid.TryParse(
+            User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier),
+            out var actor
+        )
+            || actor == Guid.Empty)
+            return Forbid();
         var currency = request.Currency?.Trim().ToUpperInvariant();
         if (currency is null || currency.Length != 3 || currency.Any(c => c < 'A' || c > 'Z') ||
             request.CreditLimit is < 0 or > 9999999999999999.99m ||
-            (request.CreditLimit.HasValue && decimal.Round(request.CreditLimit.Value,2) != request.CreditLimit.Value) ||
+            (request.CreditLimit.HasValue && decimal.Round(request.CreditLimit.Value, 2) != request.CreditLimit.Value) ||
             request.PaymentTermsDays is < 0 or > 365)
-            return BadRequest(new { title = "Enter a valid currency, credit limit and payment terms (0–365 days)." });
-        var saved = await sender.Send(new SetCreditPolicyCommand(customerId,currency,request.CreditLimit,request.PaymentTermsDays,actor),cancellationToken);
+            return BadRequest(new
+            {
+                title = "Enter a valid currency, credit limit and payment terms (0–365 days)."
+            });
+        var saved = await sender.Send(
+            new SetCreditPolicyCommand(
+                customerId,
+                currency,
+                request.CreditLimit,
+                request.PaymentTermsDays,
+                actor
+            ),
+            cancellationToken
+        );
         return saved ? NoContent() : NotFound();
     }
 
@@ -70,7 +89,10 @@ public sealed class FinanceController(
         if ((currency is not null && (currency.Length != 3 || currency.Any(c => c < 'A' || c > 'Z'))) ||
             direction is not (null or "Receipt" or "Payment") || search?.Length > 100 || page < 1 || pageSize is not (10 or 25 or 50))
             return BadRequest(new { title = "Invalid cash flow filters or pagination." });
-        return Ok(await sender.Send(new SearchCashFlowQuery(fromUtc, toUtc, currency, direction, search, page, pageSize), cancellationToken));
+        return Ok(await sender.Send(
+            new SearchCashFlowQuery(fromUtc, toUtc, currency, direction, search, page, pageSize),
+            cancellationToken
+        ));
     }
 
     [HttpGet("profitability")]
@@ -81,8 +103,12 @@ public sealed class FinanceController(
             return Forbid();
         if (fromUtc == default || toUtc <= fromUtc || toUtc - fromUtc > TimeSpan.FromDays(366))
             return BadRequest(new { title = "Select a valid reporting period of at most 366 days." });
-        if (dateBasis is not ("Sales" or "Payments")) return BadRequest(new { title = "Invalid date basis." });
-        var sales = await sender.Send(new SearchProfitabilityQuery(fromUtc, toUtc, warehouseId, customerId, dateBasis), cancellationToken);
+        if (dateBasis is not ("Sales" or "Payments"))
+            return BadRequest(new { title = "Invalid date basis." });
+        var sales = await sender.Send(
+            new SearchProfitabilityQuery(fromUtc, toUtc, warehouseId, customerId, dateBasis),
+            cancellationToken
+        );
         var costs = new Dictionary<Guid, ShipmentCostingResponse?>();
         var lines = new List<ProfitabilityLine>();
         foreach (var sale in sales)
@@ -183,21 +209,55 @@ public sealed class FinanceController(
         return Ok(filtered);
     }
 
-    public sealed record RecordCustomerCollectionRequest(decimal Amount, string Reference, DateTimeOffset? PaidAtUtc, string? Method, string? Notes);
+    public sealed record RecordCustomerCollectionRequest(
+        decimal Amount,
+        string Reference,
+        DateTimeOffset? PaidAtUtc,
+        string? Method,
+        string? Notes
+    );
 
-    public sealed record CreditNoteRequest(Guid SalesOrderLineId, int ReturnedQuantity, int RestockedQuantity, decimal Amount, string Reason, string Reference);
+    public sealed record CreditNoteRequest(
+        Guid SalesOrderLineId,
+        int ReturnedQuantity,
+        int RestockedQuantity,
+        decimal Amount,
+        string Reason,
+        string Reference
+    );
 
     [HttpPost("customer-invoices/{id:guid}/credit-notes")]
-    public async Task<IActionResult> IssueCreditNote(Guid id,CreditNoteRequest request,CancellationToken cancellationToken)
+    public async Task<IActionResult> IssueCreditNote(Guid id, CreditNoteRequest request, CancellationToken cancellationToken)
     {
-        if (!await accessService.HasPermissionAsync(TenantPermission.ManageFinance,cancellationToken)) return Forbid();
-        var access=await EnsureCustomerInvoiceAdminAccessAsync(id,cancellationToken);
-        if(access is not null) return access;
-        if(!Guid.TryParse(User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier),out var actor)||actor==Guid.Empty) return Forbid();
+        if (!await accessService.HasPermissionAsync(TenantPermission.ManageFinance, cancellationToken))
+            return Forbid();
+        var access = await EnsureCustomerInvoiceAdminAccessAsync(id, cancellationToken);
+        if (access is not null)
+            return access;
+        if (!Guid.TryParse(
+            User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier),
+            out var actor
+        )
+            || actor == Guid.Empty)
+            return Forbid();
         // Releasing inspected stock requires operational authority as well as financial authority.
-        if(request.RestockedQuantity>0 && !await accessService.HasPermissionAsync(TenantPermission.ManageOperations,cancellationToken)) return Forbid();
-        var result=await sender.Send(new IssueCreditNoteCommand(id,request.SalesOrderLineId,request.ReturnedQuantity,request.RestockedQuantity,request.Amount,request.Reason,request.Reference,actor),cancellationToken);
-        return result.IsFailure?this.ToProblem(result.Error):StatusCode(StatusCodes.Status201Created,result.Value);
+        if (request.RestockedQuantity > 0
+            && !await accessService.HasPermissionAsync(TenantPermission.ManageOperations, cancellationToken))
+            return Forbid();
+        var result = await sender.Send(
+            new IssueCreditNoteCommand(
+                id,
+                request.SalesOrderLineId,
+                request.ReturnedQuantity,
+                request.RestockedQuantity,
+                request.Amount,
+                request.Reason,
+                request.Reference,
+                actor
+            ),
+            cancellationToken
+        );
+        return result.IsFailure?this.ToProblem(result.Error): StatusCode(StatusCodes.Status201Created, result.Value);
     }
 
     [HttpPost("customer-invoices/{id:guid}/payments")]
@@ -217,8 +277,14 @@ public sealed class FinanceController(
         if (accessResult is not null)
             return accessResult;
 
-        if (!Guid.TryParse(User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || actor == Guid.Empty) return Forbid();
-        if (request.Method is not ("Cash" or "BankTransfer" or "UPI" or "Cheque" or "Other")) return BadRequest(new { title = "Select a payment method." });
+        if (!Guid.TryParse(
+            User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier),
+            out var actor
+        )
+            || actor == Guid.Empty)
+            return Forbid();
+        if (request.Method is not ("Cash" or "BankTransfer" or "UPI" or "Cheque" or "Other"))
+            return BadRequest(new { title = "Select a payment method." });
         var result = await sender.Send(
             new RecordCustomerPaymentCommand(
                 id,
@@ -277,7 +343,8 @@ public sealed class FinanceController(
 
         if (shipment.Value.SupplierId != request.SupplierId)
             return BadRequest(new { title = "Supplier must match the shipment supplier." });
-        if (request.Lines.Any(l => l.ProductVarietyId.HasValue && !shipment.Value.Lines.Any(s => s.ProductVarietyId == l.ProductVarietyId.Value)))
+        if (request.Lines.Any(l => l.ProductVarietyId.HasValue
+            && !shipment.Value.Lines.Any(s => s.ProductVarietyId == l.ProductVarietyId.Value)))
             return BadRequest(new { title = "Invoice product must belong to the shipment." });
         if (request.InvoiceDateUtc == default || request.InvoiceDateUtc > DateTimeOffset.UtcNow)
             return BadRequest(new { title = "Select a valid invoice date." });
@@ -366,8 +433,14 @@ public sealed class FinanceController(
         if (accessResult is not null)
             return accessResult;
 
-        if (!Guid.TryParse(User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || actor == Guid.Empty) return Forbid();
-        if (request.Method is not ("Cash" or "BankTransfer" or "UPI" or "Cheque" or "Other")) return BadRequest(new { title = "Select a payment method." });
+        if (!Guid.TryParse(
+            User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier),
+            out var actor
+        )
+            || actor == Guid.Empty)
+            return Forbid();
+        if (request.Method is not ("Cash" or "BankTransfer" or "UPI" or "Cheque" or "Other"))
+            return BadRequest(new { title = "Select a payment method." });
         var result = await sender.Send(
             new RecordSupplierPaymentCommand(
                 id,
