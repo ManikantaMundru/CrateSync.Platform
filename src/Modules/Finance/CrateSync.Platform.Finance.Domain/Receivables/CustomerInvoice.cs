@@ -38,6 +38,8 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
         UpdatedAtUtc = createdAtUtc;
     }
 
+    public string? DocumentSnapshotJson { get; private set; }
+
     public Guid TenantId { get; private set; }
     public Guid CustomerId { get; private set; }
     public Guid SalesOrderId { get; private set; }
@@ -116,6 +118,16 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
             createdAtUtc));
 
         return invoice;
+    }
+
+    public void CaptureDocumentSnapshot(string snapshotJson)
+    {
+        if (DocumentSnapshotJson is not null)
+            throw new InvalidOperationException("Invoice document snapshot is already captured.");
+        if (string.IsNullOrWhiteSpace(snapshotJson))
+            throw new ArgumentException("Document snapshot is required.", nameof(snapshotJson));
+
+        DocumentSnapshotJson = snapshotJson;
     }
 
     public CustomerPayment RecordPayment(
