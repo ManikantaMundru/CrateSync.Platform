@@ -1,10 +1,11 @@
 import { appConfig } from '@/config'
 import { authService } from '@/services/auth'
 
-export async function apiFetch<T>(
+export async function apiResponse(
   path: string,
   init?: RequestInit,
-): Promise<T> {
+  allowNotFound = false,
+): Promise<Response> {
   const user =
     await authService.getValidUser()
 
@@ -27,7 +28,7 @@ export async function apiFetch<T>(
     },
   )
 
-  if (!response.ok) {
+  if (!response.ok && !(allowNotFound && response.status === 404)) {
     const problem =
       await response
         .json()
@@ -41,9 +42,13 @@ export async function apiFetch<T>(
     throw new Error(detail)
   }
 
-  if (response.status === 204) {
+  return response
+}
+
+export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await apiResponse(path, init)
+  if (response.status === 204)
     return undefined as T
-  }
 
   return response.json() as Promise<T>
 }

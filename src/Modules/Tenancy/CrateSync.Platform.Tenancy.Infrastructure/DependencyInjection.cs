@@ -38,6 +38,12 @@ public static class DependencyInjection
         services.AddScoped<ITenantSettingsCacheInvalidator>(provider =>
             provider.GetRequiredService<TenantSettingsProvider>());
 
+        services.AddScoped<TenantLogoService>();
+        services.AddScoped<ITenantLogoService>(provider =>
+            provider.GetRequiredService<TenantLogoService>());
+        services.AddScoped<ITenantBrandingProvider>(provider =>
+            provider.GetRequiredService<TenantLogoService>());
+
         return services;
     }
 }

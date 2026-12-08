@@ -1,4 +1,5 @@
 using CrateSync.Platform.Tenancy.Domain.Tenants;
+using CrateSync.Platform.Tenancy.Domain.Branding;
 using Microsoft.EntityFrameworkCore;
 
 namespace CrateSync.Platform.Tenancy.Infrastructure.Persistence;
@@ -8,6 +9,8 @@ public sealed class TenancyDbContext(
     : DbContext(options)
 {
     public DbSet<Tenant> Tenants => Set<Tenant>();
+
+    public DbSet<TenantAsset> TenantAssets => Set<TenantAsset>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

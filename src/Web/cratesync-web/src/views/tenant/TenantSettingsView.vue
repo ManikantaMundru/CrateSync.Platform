@@ -3,11 +3,12 @@ import { reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { apiFetch } from '@/services/api'
 import { useTenantSettingsStore } from '@/stores/tenantSettings'
+import TenantBrandingPanel from './TenantBrandingPanel.vue'
 import TenantRegionalSettingsPanel from './TenantRegionalSettingsPanel.vue'
 
 const route = useRoute()
 const settingsStore = useTenantSettingsStore()
-const activeTab = ref<'company' | 'regional'>('company')
+const activeTab = ref<'company' | 'regional' | 'branding'>('company')
 const fields = [
   { key: 'legalName', label: 'Legal company name', maxLength: 200 },
   { key: 'registrationNumber', label: 'Registration number', maxLength: 100 },
@@ -15,12 +16,12 @@ const fields = [
   { key: 'billingAddress', label: 'Billing address', maxLength: 500 },
   { key: 'email', label: 'Email', maxLength: 254 },
   { key: 'phone', label: 'Phone', maxLength: 50 },
-  { key: 'logoUrl', label: 'Logo URL (HTTPS)', maxLength: 1000 },
   { key: 'brandColour', label: 'Brand colour (#RRGGBB)', maxLength: 7 },
 ] as const
 
 type Field = typeof fields[number]['key']
-type Settings = Record<Field, string | null> & { name: string }
+type Settings = Record<Field, string | null> & { name: string; logoUrl: string | null }
+const legacyLogoUrl = ref<string | null>(null)
 
 const form = reactive<Record<Field, string>>({
   legalName: '',
@@ -29,7 +30,6 @@ const form = reactive<Record<Field, string>>({
   billingAddress: '',
   email: '',
   phone: '',
-  logoUrl: '',
   brandColour: '',
 })
 
@@ -55,6 +55,7 @@ async function load() {
       return
 
     organisationName.value = settings.name
+    legacyLogoUrl.value = settings.logoUrl
     for (const field of fields)
       form[field.key] = settings[field.key] ?? ''
 
@@ -85,7 +86,7 @@ async function save() {
     await apiFetch<void>('/api/tenant/settings', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, logoUrl: legacyLogoUrl.value }),
     })
 
     if (version === requestVersion) {
@@ -114,7 +115,9 @@ watch(() => route.params.tenantId, load, { immediate: true })
     <nav class="nav nav-tabs mb-3" aria-label="Settings sections">
       <button type="button" class="nav-link" :class="{ active: activeTab === 'company' }" @click="activeTab = 'company'">Company profile</button>
       <button type="button" class="nav-link" :class="{ active: activeTab === 'regional' }" @click="activeTab = 'regional'">Regional settings</button>
+      <button type="button" class="nav-link" :class="{ active: activeTab === 'branding' }" @click="activeTab = 'branding'">Branding</button>
     </nav>
+    <TenantBrandingPanel v-if="activeTab === 'branding'" />
     <TenantRegionalSettingsPanel v-if="activeTab === 'regional'" />
     <div v-show="activeTab === 'company'">
     <div v-if="error" class="alert alert-danger" role="alert">{{ error }}</div>
@@ -148,14 +151,14 @@ watch(() => route.params.tenantId, load, { immediate: true })
               :id="field.key"
               v-model="form[field.key]"
               class="form-control"
-              :type="field.key === 'email' ? 'email' : field.key === 'logoUrl' ? 'url' : 'text'"
+              :type="field.key === 'email' ? 'email' : 'text'"
               :maxlength="field.maxLength"
               :disabled="saving"
             />
           </div>
         </div>
         <p class="form-text mt-3">
-          All fields are optional. The logo URL is stored only; no image is fetched by the server.
+          All fields are optional. Upload your company logo in the Branding tab.
         </p>
         <button type="submit" class="btn btn-primary" :disabled="saving">
           {{ saving ? 'Saving…' : 'Save settings' }}
