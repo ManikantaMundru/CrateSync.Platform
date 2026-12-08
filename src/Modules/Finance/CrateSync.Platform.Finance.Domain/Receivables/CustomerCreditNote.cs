@@ -13,10 +13,23 @@ public sealed class CustomerCreditNote
     public Guid IssuedBy { get; private set; }
     public DateTimeOffset IssuedAtUtc { get; private set; }
 
-    public CustomerCreditNote(Guid salesOrderLineId, int returnedQuantity, decimal amount, string reason, string reference, Guid issuedBy, DateTimeOffset issuedAtUtc, int restockedQuantity = 0)
+    public CustomerCreditNote(
+        Guid salesOrderLineId,
+        int returnedQuantity,
+        decimal amount,
+        string reason,
+        string reference,
+        Guid issuedBy,
+        DateTimeOffset issuedAtUtc,
+        int restockedQuantity = 0
+    )
     {
-        if (salesOrderLineId == Guid.Empty || issuedBy == Guid.Empty || returnedQuantity < 0 || restockedQuantity < 0 || restockedQuantity > returnedQuantity ||
-            amount <= 0 || decimal.Round(amount,2) != amount ||
+        if (salesOrderLineId == Guid.Empty
+            || issuedBy == Guid.Empty
+            || returnedQuantity < 0
+            || restockedQuantity < 0
+            || restockedQuantity > returnedQuantity
+            || amount <= 0 || decimal.Round(amount, 2) != amount ||
             string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 500 ||
             string.IsNullOrWhiteSpace(reference) || reference.Trim().Length > 100)
             throw new InvalidOperationException("Invalid credit note details.");

@@ -19,8 +19,27 @@ public sealed record CustomerInvoiceResponse(
     IReadOnlyCollection<CustomerCreditNoteResponse> CreditNotes,
     IReadOnlyCollection<CreditEligibleLine> CreditEligibleLines);
 
-public sealed record CustomerCreditNoteResponse(Guid Id, Guid SalesOrderLineId, int ReturnedQuantity, int RestockedQuantity, decimal Amount, string Reason, string Reference, Guid IssuedBy, DateTimeOffset IssuedAtUtc);
-public sealed record CreditEligibleLine(Guid Id, string ProductName, string VarietyName, string? BatchCode, int Quantity, decimal UnitPrice, int ReturnedQuantity, decimal CreditedAmount);
+public sealed record CustomerCreditNoteResponse(
+    Guid Id,
+    Guid SalesOrderLineId,
+    int ReturnedQuantity,
+    int RestockedQuantity,
+    decimal Amount,
+    string Reason,
+    string Reference,
+    Guid IssuedBy,
+    DateTimeOffset IssuedAtUtc
+);
+public sealed record CreditEligibleLine(
+    Guid Id,
+    string ProductName,
+    string VarietyName,
+    string? BatchCode,
+    int Quantity,
+    decimal UnitPrice,
+    int ReturnedQuantity,
+    decimal CreditedAmount
+);
 
 public sealed record CustomerInvoiceLineResponse(
     Guid Id,

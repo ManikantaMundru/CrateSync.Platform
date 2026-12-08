@@ -9,12 +9,12 @@ internal sealed class CustomerCreditNoteConfiguration : IEntityTypeConfiguration
     public void Configure(EntityTypeBuilder<CustomerCreditNote> builder)
     {
         builder.ToTable("CustomerCreditNotes", "finance");
-        builder.HasKey(x=>x.Id);
-        builder.Property(x=>x.Id).ValueGeneratedNever();
-        builder.Property(x=>x.Amount).HasPrecision(18,2);
-        builder.Property(x=>x.Reason).HasMaxLength(500).IsRequired();
-        builder.Property(x=>x.Reference).HasMaxLength(100).IsRequired();
-        builder.HasIndex("CustomerInvoiceId","Reference").IsUnique();
-        builder.HasIndex(x=>x.SalesOrderLineId);
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.Amount).HasPrecision(18, 2);
+        builder.Property(x => x.Reason).HasMaxLength(500).IsRequired();
+        builder.Property(x => x.Reference).HasMaxLength(100).IsRequired();
+        builder.HasIndex("CustomerInvoiceId", "Reference").IsUnique();
+        builder.HasIndex(x => x.SalesOrderLineId);
     }
 }
