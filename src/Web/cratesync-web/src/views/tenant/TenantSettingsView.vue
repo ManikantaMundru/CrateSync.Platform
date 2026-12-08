@@ -2,8 +2,12 @@
 import { reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { apiFetch } from '@/services/api'
+import { useTenantSettingsStore } from '@/stores/tenantSettings'
+import TenantRegionalSettingsPanel from './TenantRegionalSettingsPanel.vue'
 
 const route = useRoute()
+const settingsStore = useTenantSettingsStore()
+const activeTab = ref<'company' | 'regional'>('company')
 const fields = [
   { key: 'legalName', label: 'Legal company name', maxLength: 200 },
   { key: 'registrationNumber', label: 'Registration number', maxLength: 100 },
@@ -84,8 +88,10 @@ async function save() {
       body: JSON.stringify(payload),
     })
 
-    if (version === requestVersion)
+    if (version === requestVersion) {
       success.value = 'Company settings saved.'
+      void settingsStore.load(String(route.params.tenantId), true).catch(() => {})
+    }
   } catch (exception) {
     if (version === requestVersion)
       error.value = exception instanceof Error ? exception.message : 'Unable to save settings.'
@@ -100,11 +106,17 @@ watch(() => route.params.tenantId, load, { immediate: true })
 
 <template>
   <section>
-    <h1 class="h3">Company Settings</h1>
+    <h1 class="h3">Settings</h1>
     <p class="text-body-secondary">
       Manage the company information and branding used for future customer documents.
     </p>
 
+    <nav class="nav nav-tabs mb-3" aria-label="Settings sections">
+      <button type="button" class="nav-link" :class="{ active: activeTab === 'company' }" @click="activeTab = 'company'">Company profile</button>
+      <button type="button" class="nav-link" :class="{ active: activeTab === 'regional' }" @click="activeTab = 'regional'">Regional settings</button>
+    </nav>
+    <TenantRegionalSettingsPanel v-if="activeTab === 'regional'" />
+    <div v-show="activeTab === 'company'">
     <div v-if="error" class="alert alert-danger" role="alert">{{ error }}</div>
     <div v-if="success" class="alert alert-success" role="status">{{ success }}</div>
     <p v-if="loading" role="status">Loading company settings…</p>
@@ -150,5 +162,6 @@ watch(() => route.params.tenantId, load, { immediate: true })
         </button>
       </div>
     </form>
+    </div>
   </section>
 </template>

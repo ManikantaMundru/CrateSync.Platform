@@ -22,29 +22,40 @@ internal sealed class TenantConfiguration
             .HasMaxLength(200)
             .IsRequired();
 
-        builder.Property(x => x.LegalName)
-            .HasMaxLength(200);
+        builder.Ignore(x => x.LegalName);
+        builder.Ignore(x => x.RegistrationNumber);
+        builder.Ignore(x => x.TaxNumber);
+        builder.Ignore(x => x.BillingAddress);
+        builder.Ignore(x => x.Email);
+        builder.Ignore(x => x.Phone);
+        builder.Ignore(x => x.LogoUrl);
+        builder.Ignore(x => x.BrandColour);
 
-        builder.Property(x => x.RegistrationNumber)
-            .HasMaxLength(100);
+        builder.OwnsOne(x => x.Settings, settings =>
+        {
+            settings.ToTable("TenantSettings", "tenancy");
 
-        builder.Property(x => x.TaxNumber)
-            .HasMaxLength(100);
+            settings.Property<TenantId>("TenantId")
+                .HasConversion(id => id.Value, value => TenantId.From(value));
+            settings.WithOwner().HasForeignKey("TenantId");
+            settings.HasKey("TenantId");
 
-        builder.Property(x => x.BillingAddress)
-            .HasMaxLength(500);
+            settings.Property(x => x.LegalName).HasMaxLength(200);
+            settings.Property(x => x.RegistrationNumber).HasMaxLength(100);
+            settings.Property(x => x.TaxNumber).HasMaxLength(100);
+            settings.Property(x => x.BillingAddress).HasMaxLength(500);
+            settings.Property(x => x.Email).HasMaxLength(254);
+            settings.Property(x => x.Phone).HasMaxLength(50);
+            settings.Property(x => x.LogoUrl).HasMaxLength(1000);
+            settings.Property(x => x.BrandColour).HasMaxLength(7);
+            settings.Property(x => x.BaseCurrency).HasMaxLength(3);
+            settings.Property(x => x.CountryCode).HasMaxLength(2);
+            settings.Property(x => x.Locale).HasMaxLength(35);
+            settings.Property(x => x.TimeZone).HasMaxLength(100);
+            settings.Property(x => x.DateFormat).HasMaxLength(20);
+        });
 
-        builder.Property(x => x.Email)
-            .HasMaxLength(254);
-
-        builder.Property(x => x.Phone)
-            .HasMaxLength(50);
-
-        builder.Property(x => x.LogoUrl)
-            .HasMaxLength(1000);
-
-        builder.Property(x => x.BrandColour)
-            .HasMaxLength(7);
+        builder.Navigation(x => x.Settings).IsRequired();
 
         builder.Property(x => x.Status)
             .HasConversion<int>()

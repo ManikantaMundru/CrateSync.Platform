@@ -4,6 +4,8 @@ using CrateSync.Platform.Api.Requests.Tenancy;
 using CrateSync.Platform.BuildingBlocks.Application;
 using CrateSync.Platform.Tenancy.Application.Tenants.GetTenant;
 using CrateSync.Platform.Tenancy.Application.Tenants.UpdateCompanySettings;
+using CrateSync.Platform.Tenancy.Application.Tenants.UpdateRegionalSettings;
+using CrateSync.Platform.Tenancy.Contracts;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -15,7 +17,8 @@ namespace CrateSync.Platform.Api.Controllers;
 [Authorize(Policy = AuthorizationPolicies.TenantAdmin)]
 public sealed class TenantSettingsController(
     ITenantContext tenantContext,
-    ISender sender) : ControllerBase
+    ISender sender,
+    ITenantSettingsProvider settingsProvider) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> Get(CancellationToken cancellationToken)
@@ -45,6 +48,41 @@ public sealed class TenantSettingsController(
                 request.Phone,
                 request.LogoUrl,
                 request.BrandColour),
+            cancellationToken);
+
+        return result.IsFailure
+            ? this.ToProblem(result.Error)
+            : NoContent();
+    }
+    [HttpGet("regional")]
+    public async Task<IActionResult> GetRegional(CancellationToken cancellationToken)
+    {
+        var settings = await settingsProvider.GetAsync(tenantContext.TenantId, cancellationToken);
+        return settings is null
+            ? NotFound()
+            : Ok(new
+            {
+                settings.BaseCurrency,
+                settings.CountryCode,
+                settings.Locale,
+                settings.TimeZone,
+                settings.DateFormat
+            });
+    }
+
+    [HttpPut("regional")]
+    public async Task<IActionResult> UpdateRegional(
+        UpdateRegionalSettingsRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(
+            new UpdateRegionalSettingsCommand(
+                tenantContext.TenantId,
+                request.BaseCurrency,
+                request.CountryCode,
+                request.Locale,
+                request.TimeZone,
+                request.DateFormat),
             cancellationToken);
 
         return result.IsFailure

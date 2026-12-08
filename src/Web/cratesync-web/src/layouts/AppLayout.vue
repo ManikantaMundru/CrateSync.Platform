@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useTenantSettingsStore } from '@/stores/tenantSettings'
 import {
   CBadge,
   CButton,
@@ -40,6 +41,17 @@ const currentTenant = computed(
 
 const tenantId = computed(
   () => currentTenant.value?.tenantId ?? null,
+)
+
+const settingsStore = useTenantSettingsStore()
+watch(
+  () => auth.isAuthenticated ? tenantId.value : null,
+  (id) => {
+    settingsStore.clear()
+    if (id)
+      void settingsStore.load(id).catch(() => { /* settings remain unset */ })
+  },
+  { immediate: true },
 )
 
 const organisationCount = computed(
@@ -129,7 +141,7 @@ const tenantLinks = computed(() => {
 
   if (canManageTenant.value) {
     links.push({
-      label: 'Company Settings',
+      label: 'Settings',
       suffix: '/settings',
       icon: 'cil-settings',
     })
@@ -161,6 +173,7 @@ function isActive(path: string) {
 }
 
 function leaveOrganisation() {
+  settingsStore.clear()
   auth.exitTenant('/')
 }
 
@@ -365,7 +378,7 @@ function changeTheme(
             color="secondary"
             variant="outline"
             size="sm"
-            @click="auth.logout()"
+            @click="settingsStore.clear(); auth.logout()"
           >
             <i
               class="button-icon cil-account-logout"
