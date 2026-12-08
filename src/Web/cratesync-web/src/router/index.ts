@@ -73,7 +73,7 @@ export const router = createRouter({
           meta: {
             requiresTenant: true,
             requiresTenantAdmin: true,
-            title: 'Company Settings',
+            title: 'Settings',
           },
         },
         {

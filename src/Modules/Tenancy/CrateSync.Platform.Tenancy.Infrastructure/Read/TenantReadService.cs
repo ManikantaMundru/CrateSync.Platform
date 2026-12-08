@@ -16,24 +16,25 @@ internal sealed class TenantReadService(
     {
         const string sql = """
             SELECT
-                Id,
-                Name,
-                CASE Status
+                t.Id,
+                t.Name,
+                CASE t.Status
                     WHEN 1 THEN 'Active'
                     WHEN 2 THEN 'Inactive'
                 END AS Status,
-                CreatedAtUtc,
-                UpdatedAtUtc,
-                LegalName,
-                RegistrationNumber,
-                TaxNumber,
-                BillingAddress,
-                Email,
-                Phone,
-                LogoUrl,
-                BrandColour
-            FROM tenancy.Tenants
-            WHERE Id = @TenantId;
+                t.CreatedAtUtc,
+                t.UpdatedAtUtc,
+                s.LegalName,
+                s.RegistrationNumber,
+                s.TaxNumber,
+                s.BillingAddress,
+                s.Email,
+                s.Phone,
+                s.LogoUrl,
+                s.BrandColour
+            FROM tenancy.Tenants t
+            INNER JOIN tenancy.TenantSettings s ON s.TenantId = t.Id
+            WHERE t.Id = @TenantId;
             """;
 
         await using var connection =
@@ -60,7 +61,7 @@ internal sealed class TenantReadService(
                     WHEN 2 THEN 'Inactive'
                 END AS Status,
                 UpdatedAtUtc
-            FROM tenancy.Tenants
+            FROM tenancy.Tenants t
             WHERE @Status IS NULL OR Status = @Status
             ORDER BY Name;
             """;

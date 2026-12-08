@@ -9,7 +9,8 @@ namespace CrateSync.Platform.Tenancy.Application.Tenants.UpdateCompanySettings;
 internal sealed class UpdateCompanySettingsCommandHandler(
     ITenantRepository repository,
     ITenancyUnitOfWork unitOfWork,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    ITenantSettingsCacheInvalidator cache)
     : ICommandHandler<UpdateCompanySettingsCommand, Result>
 {
     public async Task<Result> Handle(
@@ -35,6 +36,8 @@ internal sealed class UpdateCompanySettingsCommandHandler(
             timeProvider.GetUtcNow());
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        cache.Invalidate(request.TenantId);
 
         return Result.Success();
     }
