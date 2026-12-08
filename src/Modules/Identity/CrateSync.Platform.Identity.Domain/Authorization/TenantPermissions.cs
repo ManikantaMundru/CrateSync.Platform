@@ -8,7 +8,8 @@ public enum TenantPermission
     ManageCosts,
     ViewMargins,
     ManageFinance,
-    ApprovePricing
+    ApprovePricing,
+    ViewCustomerInvoices
 }
 
 public static class TenantPermissions
@@ -29,9 +30,10 @@ public static class TenantPermissions
             return permission is TenantPermission.ViewCosts
                 or TenantPermission.ManageCosts
                 or TenantPermission.ViewMargins
-                or TenantPermission.ManageFinance;
+                or TenantPermission.ManageFinance
+                or TenantPermission.ViewCustomerInvoices;
 
-        return permission == TenantPermission.ManageOperations
+        return (permission is TenantPermission.ManageOperations or TenantPermission.ViewCustomerInvoices)
             && assigned.Contains(TenantRole.TenantAdmin);
     }
 }

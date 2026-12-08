@@ -19,6 +19,7 @@
     <ProjectReference Include="..\..\Modules\Catalog\CrateSync.Platform.Catalog.Application\CrateSync.Platform.Catalog.Application.csproj" />
     <ProjectReference Include="..\..\Modules\Catalog\CrateSync.Platform.Catalog.Domain\CrateSync.Platform.Catalog.Domain.csproj" />
     <ProjectReference Include="..\..\Modules\Catalog\CrateSync.Platform.Catalog.Infrastructure\CrateSync.Platform.Catalog.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\Finance\CrateSync.Platform.Finance.Contracts\CrateSync.Platform.Finance.Contracts.csproj" />
     <ProjectReference Include="..\..\Modules\Finance\CrateSync.Platform.Finance.Application\CrateSync.Platform.Finance.Application.csproj" />
     <ProjectReference Include="..\..\Modules\Finance\CrateSync.Platform.Finance.Domain\CrateSync.Platform.Finance.Domain.csproj" />
     <ProjectReference Include="..\..\Modules\Finance\CrateSync.Platform.Finance.Infrastructure\CrateSync.Platform.Finance.Infrastructure.csproj" />
