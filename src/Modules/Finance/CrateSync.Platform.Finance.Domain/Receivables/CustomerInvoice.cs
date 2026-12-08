@@ -120,6 +120,37 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
         return invoice;
     }
 
+    public static CustomerInvoice RegisterIssuedDocument(
+        CustomerInvoiceId id, Guid tenantId, Guid customerId, Guid salesOrderId,
+        string invoiceNumber, Currency currency, DateTimeOffset invoiceDateUtc,
+        DateTimeOffset createdAtUtc, DateTimeOffset? dueAtUtc,
+        IEnumerable<(CustomerInvoiceLineId Id, Guid ProductVarietyId, int Quantity, decimal PackSize, decimal UnitPrice)> lines,
+        string? snapshotJson)
+    {
+        if (tenantId == Guid.Empty || customerId == Guid.Empty || salesOrderId == Guid.Empty)
+            throw new ArgumentException("Invoice owner and order identifiers are required.");
+
+        var invoice = new CustomerInvoice(id, tenantId, customerId, salesOrderId,
+            invoiceNumber, currency, invoiceDateUtc, createdAtUtc)
+        {
+            DueAtUtc = dueAtUtc
+        };
+
+        foreach (var line in lines)
+        {
+            invoice._lines.Add(new CustomerInvoiceLine(line.Id, line.ProductVarietyId,
+                line.Quantity, line.PackSize, new Money(line.UnitPrice, currency)));
+        }
+
+        if (invoice._lines.Count == 0)
+            throw new InvalidOperationException("Customer invoice must contain at least one line.");
+
+        if (snapshotJson is not null)
+            invoice.CaptureDocumentSnapshot(snapshotJson);
+
+        return invoice;
+    }
+
     public void CaptureDocumentSnapshot(string snapshotJson)
     {
         if (DocumentSnapshotJson is not null)
