@@ -1,40 +1,23 @@
 using System.Globalization;
 using CrateSync.Platform.Finance.Application.Receivables.Documents;
-using Microsoft.Extensions.Configuration;
+using CrateSync.Platform.Documents.QuestPdf;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
 
 namespace CrateSync.Platform.Finance.Infrastructure.Documents;
 
-internal sealed class InvoicePdfRenderer(IConfiguration configuration) : IInvoicePdfRenderer
+internal sealed class InvoicePdfRenderer(IQuestPdfEngine engine) : IInvoicePdfRenderer
 {
-    private static readonly object LicenseGate = new();
-
-    private LicenseType? ConfiguredLicense =>
-        configuration["Documents:QuestPdfLicense"] switch
-        {
-            "Community" => LicenseType.Community,
-            "Professional" => LicenseType.Professional,
-            "Enterprise" => LicenseType.Enterprise,
-            _ => null
-        };
-
-    public bool IsConfigured => ConfiguredLicense.HasValue;
+    public bool IsConfigured => engine.IsConfigured;
 
     public byte[] Render(InvoiceDocument invoice)
     {
-        var license = ConfiguredLicense
-            ?? throw new InvalidOperationException("Configure an eligible QuestPDF license first.");
-
-        lock (LicenseGate)
-        {
-            QuestPDF.Settings.License = license;
-            return Build(invoice);
-        }
+        ArgumentNullException.ThrowIfNull(invoice);
+        return engine.Render(Build(invoice));
     }
 
-    private static byte[] Build(InvoiceDocument invoice)
+    private static IDocument Build(InvoiceDocument invoice)
     {
         var snapshot = invoice.Snapshot;
         var accent = ValidColour(snapshot.BrandColour) ? snapshot.BrandColour! : "#284B63";
@@ -139,7 +122,7 @@ internal sealed class InvoicePdfRenderer(IConfiguration configuration) : IInvoic
                     text.TotalPages();
                 });
             });
-        }).GeneratePdf();
+        });
     }
 
     private static void WriteParty(ColumnDescriptor column, string heading, InvoiceParty party, string identifierLabel)

@@ -5,13 +5,13 @@
 		<Nullable>enable</Nullable>
 	</PropertyGroup>
 	<ItemGroup>
+        <ProjectReference Include="..\..\..\BuildingBlocks\CrateSync.Platform.Documents.QuestPdf\CrateSync.Platform.Documents.QuestPdf.csproj" />
 		<ProjectReference Include="..\..\..\BuildingBlocks\CrateSync.Platform.BuildingBlocks.Application\CrateSync.Platform.BuildingBlocks.Application.csproj" />
 		<ProjectReference Include="..\CrateSync.Platform.Finance.Application\CrateSync.Platform.Finance.Application.csproj" />
 		<ProjectReference Include="..\CrateSync.Platform.Finance.Domain\CrateSync.Platform.Finance.Domain.csproj" />
 	</ItemGroup>
 	<ItemGroup>
 		<PackageReference Include="Dapper" />
-		<PackageReference Include="QuestPDF" />
 		<PackageReference Include="Microsoft.EntityFrameworkCore.Design">
 			<PrivateAssets>all</PrivateAssets>
 			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

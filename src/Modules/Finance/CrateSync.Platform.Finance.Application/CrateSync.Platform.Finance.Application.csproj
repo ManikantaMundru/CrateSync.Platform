@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 	<ItemGroup>
+        <ProjectReference Include="..\..\..\BuildingBlocks\CrateSync.Platform.Documents.Abstractions\CrateSync.Platform.Documents.Abstractions.csproj" />
 		<ProjectReference Include="..\..\..\BuildingBlocks\CrateSync.Platform.BuildingBlocks.Application\CrateSync.Platform.BuildingBlocks.Application.csproj" />
 		<ProjectReference Include="..\..\..\BuildingBlocks\CrateSync.Platform.IntegrationContracts\CrateSync.Platform.IntegrationContracts.csproj" />
 		<ProjectReference Include="..\CrateSync.Platform.Finance.Domain\CrateSync.Platform.Finance.Domain.csproj" />
