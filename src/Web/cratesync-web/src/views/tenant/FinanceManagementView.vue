@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import FinanceSettingsPanel from './FinanceSettingsPanel.vue'
 import CustomerCreditPanel from './CustomerCreditPanel.vue'
 import CashFlowPanel from './CashFlowPanel.vue'
 import SupplierInvoicesPanel from './SupplierInvoicesPanel.vue'
@@ -50,7 +51,7 @@ interface Row {
   collectedGrossProfit: number | null
   pendingCollectionProfit: number | null
 }
-const section = ref<'profitability' | 'invoices' | 'suppliers' | 'cashflow' | 'credit'>('invoices')
+const section = ref<'profitability' | 'invoices' | 'suppliers' | 'cashflow' | 'credit' | 'settings'>('invoices')
 const auth = useAuthStore()
 const allowed = computed(() => {
   const t = auth.me?.currentTenant
@@ -317,8 +318,14 @@ function openProfitability() {
         @click="section = 'credit'"
         >Credit &amp; ageing</CButton
       >
+      <CButton
+        :color="section === 'settings' ? 'primary' : 'secondary'"
+        :variant="section === 'settings' ? undefined : 'outline'"
+        @click="section = 'settings'"
+      >Finance settings</CButton>
     </nav>
-    <CustomerInvoicesPanel v-if="section === 'invoices'" />
+    <FinanceSettingsPanel v-if="section === 'settings'" />
+    <CustomerInvoicesPanel v-else-if="section === 'invoices'" />
     <SupplierInvoicesPanel v-else-if="section === 'suppliers'" />
     <CashFlowPanel v-else-if="section === 'cashflow'" />
     <CustomerCreditPanel v-else-if="section === 'credit'" />

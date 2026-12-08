@@ -35,6 +35,9 @@ internal sealed class CustomerCreditNoteConfiguration
             .HasMaxLength(100)
             .IsRequired();
 
+        builder.Property(x => x.DocumentNumber)
+            .HasMaxLength(80);
+
         builder.HasIndex("CustomerInvoiceId", "Reference")
             .IsUnique();
 

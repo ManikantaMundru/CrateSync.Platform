@@ -38,6 +38,7 @@ interface CreditNote {
   reference: string
   issuedBy: string
   issuedAtUtc: string
+  documentNumber: string | null
 }
 interface CreditLine {
   id: string
@@ -585,7 +586,7 @@ function clearFilters() {
             <h3>Credit notes</h3>
             <p v-if="!selected.creditNotes.length">No credit notes issued.</p>
             <div v-for="n in selected.creditNotes" :key="n.id" class="collection-card">
-              <strong>{{ money(n.amount, selected.currency) }} · {{ n.reference }}</strong
+              <strong>{{ money(n.amount, selected.currency) }} · {{ n.documentNumber ?? n.reference }}</strong
               ><small
                 >{{ new Date(n.issuedAtUtc).toLocaleString() }} · {{ n.returnedQuantity }} returned,
                 {{ n.restockedQuantity }} restocked</small

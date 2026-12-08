@@ -10,6 +10,7 @@ public sealed class CustomerCreditNote
     public decimal Amount { get; private set; }
     public string Reason { get; private set; } = null!;
     public string Reference { get; private set; } = null!;
+    public string? DocumentNumber { get; private set; }
     public Guid IssuedBy { get; private set; }
     public DateTimeOffset IssuedAtUtc { get; private set; }
 
@@ -21,7 +22,8 @@ public sealed class CustomerCreditNote
         string reference,
         Guid issuedBy,
         DateTimeOffset issuedAtUtc,
-        int restockedQuantity = 0
+        int restockedQuantity = 0,
+        string? documentNumber = null
     )
     {
         if (salesOrderLineId == Guid.Empty
@@ -40,6 +42,9 @@ public sealed class CustomerCreditNote
         Amount = amount;
         Reason = reason.Trim();
         Reference = reference.Trim();
+        if (documentNumber is not null && (string.IsNullOrWhiteSpace(documentNumber) || documentNumber.Length > 80))
+            throw new InvalidOperationException("Invalid credit note document number.");
+        DocumentNumber = documentNumber;
         IssuedBy = issuedBy;
         IssuedAtUtc = issuedAtUtc;
     }

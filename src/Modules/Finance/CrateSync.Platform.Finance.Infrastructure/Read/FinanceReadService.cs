@@ -114,7 +114,8 @@ internal sealed class FinanceReadService(
                 Reason,
                 Reference,
                 IssuedBy,
-                IssuedAtUtc
+                IssuedAtUtc,
+                DocumentNumber
             FROM
                 finance.CustomerCreditNotes
             WHERE
