@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { apiFetch } from '@/services/api'
 import { useTenantSettingsStore } from '@/stores/tenantSettings'
+import { useAuthStore } from '@/stores/auth'
+import FinanceSettingsPanel from './FinanceSettingsPanel.vue'
 import TenantTerminologyPanel from './TenantTerminologyPanel.vue'
 import TenantBrandingPanel from './TenantBrandingPanel.vue'
 import TenantRegionalSettingsPanel from './TenantRegionalSettingsPanel.vue'
 
 const route = useRoute()
+const auth = useAuthStore()
+const canManageFinance = computed(() => auth.me?.currentTenant?.accessMode === 'SuperAdmin' || auth.me?.currentTenant?.roles.includes('TenantOwner') === true || auth.me?.currentTenant?.roles.includes('Finance') === true)
 const settingsStore = useTenantSettingsStore()
-const activeTab = ref<'company' | 'regional' | 'branding' | 'terminology'>('company')
+const activeTab = ref<'company' | 'regional' | 'branding' | 'terminology' | 'finance'>('company')
 const fields = [
   { key: 'legalName', label: 'Legal company name', maxLength: 200 },
   { key: 'registrationNumber', label: 'Registration number', maxLength: 100 },
@@ -118,7 +122,9 @@ watch(() => route.params.tenantId, load, { immediate: true })
       <button type="button" class="nav-link" :class="{ active: activeTab === 'regional' }" @click="activeTab = 'regional'">Regional settings</button>
       <button type="button" class="nav-link" :class="{ active: activeTab === 'branding' }" @click="activeTab = 'branding'">Branding</button>
       <button type="button" class="nav-link" :class="{ active: activeTab === 'terminology' }" @click="activeTab = 'terminology'">Terminology</button>
+      <button v-if="canManageFinance" type="button" class="nav-link" :class="{ active: activeTab === 'finance' }" @click="activeTab = 'finance'">Finance</button>
     </nav>
+    <FinanceSettingsPanel v-if="activeTab === 'finance' && canManageFinance" />
     <TenantTerminologyPanel v-if="activeTab === 'terminology'" />
     <TenantBrandingPanel v-if="activeTab === 'branding'" />
     <TenantRegionalSettingsPanel v-if="activeTab === 'regional'" />
