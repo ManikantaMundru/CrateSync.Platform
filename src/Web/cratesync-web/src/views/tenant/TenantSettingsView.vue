@@ -3,12 +3,13 @@ import { reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { apiFetch } from '@/services/api'
 import { useTenantSettingsStore } from '@/stores/tenantSettings'
+import TenantTerminologyPanel from './TenantTerminologyPanel.vue'
 import TenantBrandingPanel from './TenantBrandingPanel.vue'
 import TenantRegionalSettingsPanel from './TenantRegionalSettingsPanel.vue'
 
 const route = useRoute()
 const settingsStore = useTenantSettingsStore()
-const activeTab = ref<'company' | 'regional' | 'branding'>('company')
+const activeTab = ref<'company' | 'regional' | 'branding' | 'terminology'>('company')
 const fields = [
   { key: 'legalName', label: 'Legal company name', maxLength: 200 },
   { key: 'registrationNumber', label: 'Registration number', maxLength: 100 },
@@ -116,7 +117,9 @@ watch(() => route.params.tenantId, load, { immediate: true })
       <button type="button" class="nav-link" :class="{ active: activeTab === 'company' }" @click="activeTab = 'company'">Company profile</button>
       <button type="button" class="nav-link" :class="{ active: activeTab === 'regional' }" @click="activeTab = 'regional'">Regional settings</button>
       <button type="button" class="nav-link" :class="{ active: activeTab === 'branding' }" @click="activeTab = 'branding'">Branding</button>
+      <button type="button" class="nav-link" :class="{ active: activeTab === 'terminology' }" @click="activeTab = 'terminology'">Terminology</button>
     </nav>
+    <TenantTerminologyPanel v-if="activeTab === 'terminology'" />
     <TenantBrandingPanel v-if="activeTab === 'branding'" />
     <TenantRegionalSettingsPanel v-if="activeTab === 'regional'" />
     <div v-show="activeTab === 'company'">

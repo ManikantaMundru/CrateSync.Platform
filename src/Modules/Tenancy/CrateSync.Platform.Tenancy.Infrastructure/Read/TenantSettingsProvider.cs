@@ -51,7 +51,8 @@ internal sealed class TenantSettingsProvider(
                        CountryCode,
                        Locale,
                        TimeZone,
-                       DateFormat
+                       DateFormat,
+                       TerminologyJson
                 FROM tenancy.TenantSettings
                 WHERE TenantId = @TenantId;
                 """;

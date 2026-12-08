@@ -90,6 +90,14 @@ public sealed class Tenant : AggregateRoot<TenantId>
         UpdatedAtUtc = occurredAtUtc;
     }
 
+    public void UpdateTerminology(
+        IReadOnlyDictionary<string, string?> labels,
+        DateTimeOffset occurredAtUtc)
+    {
+        Settings.UpdateTerminology(labels);
+        UpdatedAtUtc = occurredAtUtc;
+    }
+
     public void Activate(DateTimeOffset occurredAtUtc)
     {
         if (Status == TenantStatus.Active)
