@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { CButton, CModal, CModalHeader, CModalTitle, CModalBody, CModalFooter } from '@coreui/vue'
+import type { FinanceSettings } from '@/services/financeSettings'
 import { useAuthStore } from '@/stores/auth'
 import { apiFetch } from '@/services/api'
 interface Invoice {
@@ -75,6 +76,7 @@ const canRestock = computed(
     auth.me?.currentTenant?.accessMode === 'SuperAdmin' ||
     auth.me?.currentTenant?.roles.includes('TenantOwner')
 )
+const autoCreditReference = ref(false)
 const creditOpen = ref(false),
   creditLine = ref(''),
   creditQty = ref<number | string>(0),
@@ -107,7 +109,7 @@ const creditValid = computed(
     Number(creditAmount.value) > 0 &&
     Number(creditAmount.value) <= creditMax.value &&
     !!creditReason.value.trim() &&
-    !!creditReference.value.trim()
+    (autoCreditReference.value || !!creditReference.value.trim())
 )
 const paymentOpen = ref(false),
   amount = ref<number | string>(''),
@@ -242,6 +244,10 @@ function openCredit() {
   creditAmount.value = ''
   creditReason.value = ''
   creditReference.value = ''
+  autoCreditReference.value = false
+  void apiFetch<FinanceSettings>('/api/finance/settings').then(settings => {
+    autoCreditReference.value = settings.sequentialCreditNotes
+  }).catch(() => {})
   error.value = ''
   creditOpen.value = true
 }
@@ -683,7 +689,7 @@ function clearFilters() {
             class="form-control" /></label
         ><label class="form-field"
           ><span>Unique credit note reference</span
-          ><input v-model="creditReference" maxlength="100" class="form-control" /></label
+          ><input v-model="creditReference" maxlength="100" class="form-control" :disabled="autoCreditReference" :placeholder="autoCreditReference ? 'Automatically generated' : 'Enter reference'" /></label
         ><label class="form-field"
           ><span>Reason / inspection details</span
           ><textarea

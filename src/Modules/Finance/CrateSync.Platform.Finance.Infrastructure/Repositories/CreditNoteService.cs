@@ -94,12 +94,18 @@ internal sealed class CreditNoteService(FinanceDbContext db, TimeProvider clock)
             if (command.ReturnedQuantity > 0 && command.Amount > command.ReturnedQuantity * sale.UnitPrice)
                 return Conflict("Credit exceeds the original selling value of returned packages.");
             var now = clock.GetUtcNow();
+            var settings = await FinanceSettingsService.ReadAsync(conn, sqlTx, tenantId, ct);
+            var reference = settings.SequentialCreditNotes
+                ? await DocumentNumberAllocator.NextAsync(conn, sqlTx, tenantId, "CreditNote",
+                    settings.CreditNotePrefix, settings.NumberFormat, now, ct)
+                : command.Reference;
+
             var note = new CustomerCreditNote(
                 command.SalesOrderLineId,
                 command.ReturnedQuantity,
                 command.Amount,
                 command.Reason,
-                command.Reference,
+                reference,
                 command.Actor,
                 now,
                 command.RestockedQuantity

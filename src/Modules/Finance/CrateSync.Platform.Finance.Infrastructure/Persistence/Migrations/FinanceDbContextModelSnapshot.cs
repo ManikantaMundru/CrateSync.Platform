@@ -518,6 +518,34 @@ namespace CrateSync.Platform.Finance.Infrastructure.Persistence.Migrations
 
                     b.Navigation("Payments");
                 });
+            modelBuilder.Entity("CrateSync.Platform.Finance.Domain.Settings.FinanceSettings", b =>
+                {
+                    b.Property<Guid>("TenantId").HasColumnType("uniqueidentifier");
+                    b.Property<int?>("DefaultPaymentTermsDays").HasColumnType("int");
+                    b.Property<bool>("SequentialInvoices").HasColumnType("bit");
+                    b.Property<bool>("SequentialCreditNotes").HasColumnType("bit");
+                    b.Property<string>("InvoicePrefix").IsRequired().HasMaxLength(20).HasColumnType("nvarchar(20)");
+                    b.Property<string>("CreditNotePrefix").IsRequired().HasMaxLength(20).HasColumnType("nvarchar(20)");
+                    b.Property<string>("NumberFormat").IsRequired().HasMaxLength(10).HasColumnType("nvarchar(10)");
+                    b.Property<decimal?>("DefaultTaxRate").HasPrecision(5, 2).HasColumnType("decimal(5,2)");
+                    b.Property<bool>("TaxInclusivePricing").HasColumnType("bit");
+                    b.Property<string>("BankDetails").HasMaxLength(1000).HasColumnType("nvarchar(1000)");
+                    b.Property<string>("PaymentInstructions").HasMaxLength(1000).HasColumnType("nvarchar(1000)");
+                    b.Property<string>("InvoiceFooter").HasMaxLength(1000).HasColumnType("nvarchar(1000)");
+                    b.Property<DateTimeOffset>("UpdatedAtUtc").HasColumnType("datetimeoffset");
+                    b.Property<Guid>("UpdatedBy").HasColumnType("uniqueidentifier");
+                    b.HasKey("TenantId");
+                    b.ToTable("TenantFinanceSettings", "finance");
+                });
+
+            modelBuilder.Entity("CrateSync.Platform.Finance.Domain.Settings.DocumentSequence", b =>
+                {
+                    b.Property<Guid>("TenantId").HasColumnType("uniqueidentifier");
+                    b.Property<string>("DocumentType").HasMaxLength(30).HasColumnType("nvarchar(30)");
+                    b.Property<long>("LastNumber").HasColumnType("bigint");
+                    b.HasKey("TenantId", "DocumentType");
+                    b.ToTable("DocumentSequences", "finance");
+                });
 #pragma warning restore 612, 618
         }
     }
