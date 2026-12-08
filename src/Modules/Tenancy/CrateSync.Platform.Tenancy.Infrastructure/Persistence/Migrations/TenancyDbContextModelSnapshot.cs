@@ -121,6 +121,28 @@ namespace CrateSync.Platform.Tenancy.Infrastructure.Persistence.Migrations
                     b.Navigation("Settings")
                         .IsRequired();
                 });
+            modelBuilder.Entity("CrateSync.Platform.Tenancy.Domain.Branding.TenantAsset", b =>
+                {
+                    b.Property<Guid>("TenantId").HasColumnType("uniqueidentifier");
+                    b.Property<string>("AssetType").HasMaxLength(40).HasColumnType("nvarchar(40)");
+                    b.Property<string>("FileName").IsRequired().HasMaxLength(255).HasColumnType("nvarchar(255)");
+                    b.Property<string>("ContentType").IsRequired().HasMaxLength(100).HasColumnType("nvarchar(100)");
+                    b.Property<byte[]>("Content").IsRequired().HasColumnType("varbinary(max)");
+                    b.Property<string>("ContentHash").IsRequired().HasMaxLength(64).HasColumnType("nvarchar(64)");
+                    b.Property<DateTimeOffset>("CreatedAtUtc").HasColumnType("datetimeoffset");
+                    b.Property<DateTimeOffset>("UpdatedAtUtc").HasColumnType("datetimeoffset");
+                    b.HasKey("TenantId", "AssetType");
+                    b.ToTable("TenantAssets", "tenancy");
+                });
+
+            modelBuilder.Entity("CrateSync.Platform.Tenancy.Domain.Branding.TenantAsset", b =>
+                {
+                    b.HasOne("CrateSync.Platform.Tenancy.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
 #pragma warning restore 612, 618
         }
     }
