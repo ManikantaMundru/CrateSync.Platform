@@ -4,6 +4,10 @@ import { CButton, CModal, CModalHeader, CModalTitle, CModalBody, CModalFooter } 
 import { useAuthStore } from '@/stores/auth'
 import { apiFetch } from '@/services/api'
 import InvoiceActions from '@/components/InvoiceActions.vue'
+import RecordPaymentModal from '@/components/payments/RecordPaymentModal.vue'
+import PaymentHistory from '@/components/payments/PaymentHistory.vue'
+import PaymentSummary from '@/components/payments/PaymentSummary.vue'
+import type { CustomerPayment } from '@/services/customerPayments'
 interface Invoice {
   id: string
   customerId: string
@@ -18,16 +22,6 @@ interface Invoice {
   creditedAmount: number
   netAmount: number
   refundLiability: number
-}
-interface Payment {
-  id: string
-  amount: number
-  reference: string
-  paidAtUtc: string
-  method: string | null
-  notes: string | null
-  recordedBy: string | null
-  recordedAtUtc: string | null
 }
 interface CreditNote {
   id: string
@@ -54,7 +48,7 @@ interface CreditLine {
 interface Detail extends Invoice {
   creditNotes: CreditNote[]
   creditEligibleLines: CreditLine[]
-  payments: Payment[]
+  payments: CustomerPayment[]
   lines: {
     id: string
     quantity: number
@@ -111,12 +105,6 @@ const creditValid = computed(
     !!creditReason.value.trim() &&
     !!creditReference.value.trim()
 )
-const paymentOpen = ref(false),
-  amount = ref<number | string>(''),
-  reference = ref(''),
-  method = ref('BankTransfer'),
-  notes = ref(''),
-  paidAt = ref('')
 const status = (s: string | number) =>
   typeof s === 'number' ? ['', 'Pending', 'Partial', 'Paid', 'Void'][s] ?? String(s) : s
 const money = (n: number, c: string) =>
@@ -192,15 +180,6 @@ const totals = computed(() =>
     }
   })
 )
-const valid = computed(
-  () =>
-    !!selected.value &&
-    Number(amount.value) > 0 &&
-    Number(amount.value) <= selected.value.outstandingAmount &&
-    Math.abs(Number(amount.value) * 100 - Math.round(Number(amount.value) * 100)) < 0.000001 &&
-    !!reference.value.trim() &&
-    !!method.value
-)
 async function run(fn: () => Promise<void>) {
   if (busy.value) return
   busy.value = true
@@ -275,35 +254,16 @@ async function issueCredit() {
     mobileDetail.value = true
   })
 }
-function openPayment() {
-  if (!selected.value) return
-  amount.value = selected.value.outstandingAmount
-  reference.value = ''
-  method.value = 'BankTransfer'
-  notes.value = ''
-  paidAt.value = ''
-  error.value = ''
-  paymentOpen.value = true
-}
-async function record() {
+async function paymentRecorded() {
   const id = selected.value?.id
-  if (!id || !valid.value) return
+  if (!id) return
   await run(async () => {
-    await apiFetch('/api/finance/customer-invoices/' + id + '/payments', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        amount: Number(amount.value),
-        reference: reference.value.trim(),
-        method: method.value,
-        notes: notes.value.trim() || null,
-        paidAtUtc: paidAt.value ? new Date(paidAt.value).toISOString() : null,
-      }),
-    })
-    paymentOpen.value = false
     await refresh()
-    await detail(id)
-    mobileDetail.value = true
+    if (selected.value?.id === id) {
+      await detail(id)
+      detailTab.value = 'Payment history'
+      mobileDetail.value = true
+    }
   })
 }
 function clearFilters() {
@@ -521,15 +481,14 @@ function clearFilters() {
             >
           </nav>
           <section v-if="detailTab === 'Overview'" class="collection-stack">
+            <PaymentSummary
+              :total="selected.totalAmount"
+              :paid="selected.amountPaid"
+              :outstanding="selected.outstandingAmount"
+              :currency="selected.currency"
+              :voided="status(selected.status) === 'Void'"
+            />
             <div class="collection-kpis">
-              <article>
-                <small>Original invoice total</small
-                ><strong>{{ money(selected.totalAmount, selected.currency) }}</strong>
-              </article>
-              <article>
-                <small>Received</small
-                ><strong>{{ money(selected.amountPaid, selected.currency) }}</strong>
-              </article>
               <article>
                 <small>Credits</small
                 ><strong>{{ money(selected.creditedAmount, selected.currency) }}</strong>
@@ -574,18 +533,7 @@ function clearFilters() {
             </div>
           </section>
           <section v-else-if="detailTab === 'Payment history'" class="collection-stack">
-            <h3>Payment history</h3>
-            <p v-if="!selected.payments.length">No payments received.</p>
-            <div v-for="p in selected.payments" :key="p.id" class="collection-card">
-              <strong
-                >{{ money(p.amount, selected.currency) }} · {{ p.method ?? 'Not recorded' }}</strong
-              ><span>{{ new Date(p.paidAtUtc).toLocaleString() }} · {{ p.reference }}</span
-              ><small v-if="p.notes">{{ p.notes }}</small
-              ><small v-if="p.recordedBy"
-                >Recorded by {{ p.recordedBy }} ·
-                {{ p.recordedAtUtc ? new Date(p.recordedAtUtc).toLocaleString() : '' }}</small
-              >
-            </div>
+            <PaymentHistory :payments="selected.payments" :currency="selected.currency" />
           </section>
           <section v-else class="collection-stack">
             <h3>Credit notes</h3>
@@ -613,16 +561,17 @@ function clearFilters() {
               }}</strong>
             </div>
             <div class="collection-actions">
-              <CButton
-                v-if="
-                  ['Pending', 'Partial'].includes(status(selected.status)) &&
-                  selected.outstandingAmount > 0
-                "
-                color="primary"
+              <RecordPaymentModal
+                v-if="['Pending', 'Partial'].includes(status(selected.status)) && selected.outstandingAmount > 0"
+                :key="selected.id"
+                :payment-path="'/api/finance/customer-invoices/' + selected.id + '/payments'"
+                :invoice-number="selected.invoiceNumber"
+                :currency="selected.currency"
+                :outstanding="selected.outstandingAmount"
                 :disabled="busy"
-                @click="openPayment"
-                >Record payment</CButton
-              ><CButton
+                @recorded="paymentRecorded"
+              />
+              <CButton
                 v-if="
                   status(selected.status) !== 'Void' &&
                   selected.netAmount > 0 &&
@@ -702,47 +651,6 @@ function clearFilters() {
           >Cancel</CButton
         ><CButton color="warning" :disabled="busy || !creditValid" @click="issueCredit"
           >Issue credit note</CButton
-        ></CModalFooter
-      ></CModal
-    >
-    <CModal :visible="paymentOpen" @close="!busy && (paymentOpen = false)"
-      ><CModalHeader><CModalTitle>Record received payment</CModalTitle></CModalHeader
-      ><CModalBody class="collection-stack"
-        ><div v-if="error" class="status-message status-error">{{ error }}</div>
-        <p>
-          Record only funds actually received and cleared. Leave payment date blank for the current
-          time.
-        </p>
-        <label class="form-field"
-          ><span>Amount ({{ selected?.currency }})</span
-          ><input
-            v-model.number="amount"
-            type="number"
-            min="0.01"
-            step="0.01"
-            :max="selected?.outstandingAmount"
-            class="form-control" /></label
-        ><label class="form-field"
-          ><span>Method</span
-          ><select v-model="method" class="form-select">
-            <option v-for="m in ['Cash', 'BankTransfer', 'UPI', 'Cheque', 'Other']" :key="m">
-              {{ m }}
-            </option>
-          </select></label
-        ><label class="form-field"
-          ><span>Payment reference / receipt number</span
-          ><input v-model="reference" maxlength="100" class="form-control" /></label
-        ><label class="form-field"
-          ><span>Payment date and time (local)</span
-          ><input v-model="paidAt" type="datetime-local" class="form-control" /></label
-        ><label class="form-field"
-          ><span>Notes</span
-          ><textarea v-model="notes" maxlength="500" class="form-control" /></label></CModalBody
-      ><CModalFooter
-        ><CButton color="secondary" variant="outline" :disabled="busy" @click="paymentOpen = false"
-          >Cancel</CButton
-        ><CButton color="primary" :disabled="busy || !valid" @click="record"
-          >Record payment</CButton
         ></CModalFooter
       ></CModal
     >
