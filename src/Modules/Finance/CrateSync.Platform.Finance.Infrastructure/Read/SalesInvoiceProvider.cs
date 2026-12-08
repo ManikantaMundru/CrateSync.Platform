@@ -68,6 +68,24 @@ internal sealed class SalesInvoiceProvider(
                 cancellationToken: cancellationToken));
     }
 
+    public async Task<IReadOnlyList<SalesCustomerPayment>> GetPaymentsAsync(
+        Guid tenantId, Guid salesOrderId, CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            SELECT p.Id, p.Amount, p.Reference, p.PaidAtUtc, p.Method,
+                p.RecordedBy, p.RecordedAtUtc
+            FROM finance.CustomerPayments p
+            INNER JOIN finance.CustomerInvoices i ON i.Id = p.CustomerInvoiceId
+            WHERE i.TenantId = @TenantId AND i.SalesOrderId = @SalesOrderId
+            ORDER BY p.PaidAtUtc DESC, p.Id;
+            """;
+        await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken);
+        var payments = await connection.QueryAsync<SalesCustomerPayment>(new CommandDefinition(
+            sql, new { TenantId = tenantId, SalesOrderId = salesOrderId },
+            cancellationToken: cancellationToken));
+        return payments.ToArray();
+    }
+
     public async Task<SalesInvoicePdf?> GetPdfAsync(
         Guid tenantId,
         Guid salesOrderId,

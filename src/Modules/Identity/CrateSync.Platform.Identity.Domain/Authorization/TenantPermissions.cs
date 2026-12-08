@@ -9,7 +9,8 @@ public enum TenantPermission
     ViewMargins,
     ManageFinance,
     ApprovePricing,
-    ViewCustomerInvoices
+    ViewCustomerInvoices,
+    RecordCustomerPayments
 }
 
 public static class TenantPermissions
@@ -31,9 +32,10 @@ public static class TenantPermissions
                 or TenantPermission.ManageCosts
                 or TenantPermission.ViewMargins
                 or TenantPermission.ManageFinance
-                or TenantPermission.ViewCustomerInvoices;
+                or TenantPermission.ViewCustomerInvoices
+                or TenantPermission.RecordCustomerPayments;
 
-        return (permission is TenantPermission.ManageOperations or TenantPermission.ViewCustomerInvoices)
+        return (permission is TenantPermission.ManageOperations or TenantPermission.ViewCustomerInvoices or TenantPermission.RecordCustomerPayments)
             && assigned.Contains(TenantRole.TenantAdmin);
     }
 }

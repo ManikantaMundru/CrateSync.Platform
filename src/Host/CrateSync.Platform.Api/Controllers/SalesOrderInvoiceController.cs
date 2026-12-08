@@ -1,3 +1,5 @@
+using System.Security.Claims;
+using CrateSync.Platform.Finance.Application.Receivables.RecordCustomerPayment;
 using CrateSync.Platform.Api.Authorization;
 using CrateSync.Platform.Api.Extensions;
 using CrateSync.Platform.BuildingBlocks.Application;
@@ -50,7 +52,52 @@ public sealed class SalesOrderInvoiceController(
         return pdf is null ? NotFound() : File(pdf.Content, "application/pdf", pdf.FileName);
     }
 
-    private async Task<IActionResult?> AuthorizeOrderAsync(Guid orderId, CancellationToken cancellationToken)
+    [HttpGet("payments")]
+    public async Task<IActionResult> GetPayments(Guid orderId, CancellationToken cancellationToken)
+    {
+        var denied = await AuthorizeOrderAsync(orderId, cancellationToken, requirePaymentPermission: true);
+        if (denied is not null)
+            return denied;
+
+        Response.Headers.CacheControl = "no-store";
+        var invoice = await invoices.GetAsync(tenantContext.TenantId, orderId, cancellationToken);
+        if (invoice is null)
+            return NotFound();
+
+        return Ok(await invoices.GetPaymentsAsync(tenantContext.TenantId, orderId, cancellationToken));
+    }
+
+    [HttpPost("payments")]
+    public async Task<IActionResult> RecordPayment(
+        Guid orderId, CustomerPaymentRequest request, CancellationToken cancellationToken)
+    {
+        var denied = await AuthorizeOrderAsync(orderId, cancellationToken, requirePaymentPermission: true);
+        if (denied is not null)
+            return denied;
+
+        if (!Guid.TryParse(User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier),
+                out var actor) || actor == Guid.Empty)
+            return Forbid();
+
+        if (request.Method is not ("Cash" or "BankTransfer" or "UPI" or "Cheque" or "Other"))
+            return BadRequest(new { title = "Select a payment method." });
+
+        var invoice = await invoices.GetAsync(tenantContext.TenantId, orderId, cancellationToken);
+        if (invoice is null)
+            return NotFound();
+
+        var result = await sender.Send(new RecordCustomerPaymentCommand(
+            invoice.InvoiceId, request.Amount, request.Reference, request.PaidAtUtc,
+            request.Method, request.Notes, actor), cancellationToken);
+
+        Response.Headers.CacheControl = "no-store";
+        return result.IsFailure ? this.ToProblem(result.Error) : StatusCode(201, result.Value);
+    }
+
+    public sealed record CustomerPaymentRequest(
+        decimal Amount, string Reference, DateTimeOffset? PaidAtUtc, string? Method, string? Notes);
+
+    private async Task<IActionResult?> AuthorizeOrderAsync(Guid orderId, CancellationToken cancellationToken, bool requirePaymentPermission = false)
     {
         if (!tenantContext.HasTenant)
             return Forbid();
@@ -64,7 +111,10 @@ public sealed class SalesOrderInvoiceController(
             return Forbid();
 
         // Tenant-wide invoice permission or administrative access to this specific warehouse.
-        if (!await accessService.HasPermissionAsync(TenantPermission.ViewCustomerInvoices, cancellationToken) &&
+        var permission = requirePaymentPermission
+            ? TenantPermission.RecordCustomerPayments
+            : TenantPermission.ViewCustomerInvoices;
+        if (!await accessService.HasPermissionAsync(permission, cancellationToken) &&
             !await accessService.CanAdminWarehouseAsync(warehouseId, cancellationToken))
             return Forbid();
 

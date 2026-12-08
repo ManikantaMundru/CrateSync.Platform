@@ -19,7 +19,8 @@ public sealed class TenantPermissionsTests
     public void Operational_roles_cannot_access_financial_permissions(TenantRole role)
     {
         foreach (var permission in Enum.GetValues<TenantPermission>())
-            if (permission != TenantPermission.ManageOperations && permission != TenantPermission.ViewCustomerInvoices)
+            if (permission != TenantPermission.ManageOperations && permission != TenantPermission.ViewCustomerInvoices &&
+                permission != TenantPermission.RecordCustomerPayments)
                 TenantPermissions.Grants([role], permission).ShouldBeFalse();
     }
 
@@ -31,6 +32,16 @@ public sealed class TenantPermissionsTests
     public void Customer_invoice_access_is_independent_of_cost_access(TenantRole role, bool expected)
     {
         TenantPermissions.Grants([role], TenantPermission.ViewCustomerInvoices).ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData(TenantRole.TenantOwner, true)]
+    [InlineData(TenantRole.TenantAdmin, true)]
+    [InlineData(TenantRole.Finance, true)]
+    [InlineData(TenantRole.Viewer, false)]
+    public void Payment_collection_is_independent_of_finance_administration(TenantRole role, bool expected)
+    {
+        TenantPermissions.Grants([role], TenantPermission.RecordCustomerPayments).ShouldBe(expected);
     }
 
     [Fact]

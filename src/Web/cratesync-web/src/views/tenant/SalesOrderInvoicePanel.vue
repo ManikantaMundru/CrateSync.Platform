@@ -2,7 +2,11 @@
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { CButton } from '@coreui/vue'
 import InvoiceActions from '@/components/InvoiceActions.vue'
-import { apiResponse } from '@/services/api'
+import RecordPaymentModal from '@/components/payments/RecordPaymentModal.vue'
+import PaymentHistory from '@/components/payments/PaymentHistory.vue'
+import PaymentSummary from '@/components/payments/PaymentSummary.vue'
+import type { CustomerPayment } from '@/services/customerPayments'
+import { apiFetch, apiResponse } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{ orderId: string; orderStatus: string }>()
@@ -22,6 +26,8 @@ interface Invoice {
 }
 
 const invoice = ref<Invoice | null>(null)
+const payments = ref<CustomerPayment[]>([])
+const paymentError = ref('')
 const busy = ref(false)
 const error = ref('')
 let version = 0
@@ -29,6 +35,8 @@ let version = 0
 async function load() {
   const request = ++version
   invoice.value = null
+  payments.value = []
+  paymentError.value = ''
   error.value = ''
   busy.value = false
   if (props.orderStatus !== 'Fulfilled')
@@ -42,8 +50,17 @@ async function load() {
     if (response.status === 404)
       return
     const result = await response.json() as Invoice
-    if (request === version && result.salesOrderId === props.orderId)
+    if (request === version && result.salesOrderId === props.orderId) {
       invoice.value = result
+      try {
+        const history = await apiFetch<CustomerPayment[]>('/api/sales-orders/' + props.orderId + '/invoice/payments')
+        if (request === version)
+          payments.value = history
+      } catch (exception) {
+        if (request === version)
+          paymentError.value = exception instanceof Error ? exception.message : 'Unable to load payment history.'
+      }
+    }
   } catch (exception) {
     if (request === version)
       error.value = exception instanceof Error ? exception.message : 'Unable to load invoice.'
@@ -102,23 +119,26 @@ onBeforeUnmount(() => { version++ })
             <strong class="d-block">{{ date(invoice.dueAtUtc) }}</strong>
           </div>
           <div class="col-6">
-            <small>Invoice amount</small>
-            <strong class="d-block">{{ money(invoice.totalAmount, invoice.currency) }}</strong>
-          </div>
-          <div class="col-6">
-            <small>Outstanding</small>
-            <strong class="d-block">{{ money(invoice.outstandingAmount, invoice.currency) }}</strong>
-          </div>
-          <div class="col-6">
-            <small>Payments received</small>
-            <strong class="d-block">{{ money(invoice.amountPaid, invoice.currency) }}</strong>
-          </div>
-          <div class="col-6">
             <small>Credits issued</small>
             <strong class="d-block">{{ money(invoice.creditedAmount, invoice.currency) }}</strong>
           </div>
         </div>
       </div>
+      <PaymentSummary :total="invoice.totalAmount" :paid="invoice.amountPaid"
+        :outstanding="invoice.outstandingAmount" :currency="invoice.currency"
+        :voided="invoice.status === 'Void'" />
+      <RecordPaymentModal
+        v-if="!paymentError && ['Pending', 'Partial'].includes(invoice.status) && invoice.outstandingAmount > 0"
+        :key="invoice.invoiceId"
+        :payment-path="'/api/sales-orders/' + orderId + '/invoice/payments'"
+        :invoice-number="invoice.invoiceNumber"
+        :currency="invoice.currency"
+        :outstanding="invoice.outstandingAmount"
+        :disabled="busy"
+        @recorded="load"
+      />
+      <p v-if="paymentError" class="text-danger" role="alert">{{ paymentError }}</p>
+      <PaymentHistory v-else :payments="payments" :currency="invoice.currency" />
       <InvoiceActions :pdf-path="'/api/sales-orders/' + orderId + '/invoice/pdf'" :invoice-number="invoice.invoiceNumber" />
     </template>
   </section>
