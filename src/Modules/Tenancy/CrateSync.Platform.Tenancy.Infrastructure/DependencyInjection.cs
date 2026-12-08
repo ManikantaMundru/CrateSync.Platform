@@ -1,4 +1,5 @@
 using CrateSync.Platform.Tenancy.Application.Abstractions;
+using CrateSync.Platform.Tenancy.Contracts;
 using CrateSync.Platform.Tenancy.Infrastructure.Persistence;
 using CrateSync.Platform.Tenancy.Infrastructure.Read;
 using CrateSync.Platform.Tenancy.Infrastructure.Repositories;
@@ -29,6 +30,13 @@ public static class DependencyInjection
         services.AddScoped<ITenantRepository, TenantRepository>();
         services.AddScoped<ITenancyUnitOfWork, TenancyUnitOfWork>();
         services.AddScoped<ITenantReadService, TenantReadService>();
+
+        services.AddMemoryCache();
+        services.AddScoped<TenantSettingsProvider>();
+        services.AddScoped<ITenantSettingsProvider>(provider =>
+            provider.GetRequiredService<TenantSettingsProvider>());
+        services.AddScoped<ITenantSettingsCacheInvalidator>(provider =>
+            provider.GetRequiredService<TenantSettingsProvider>());
 
         return services;
     }
