@@ -1,3 +1,5 @@
+using CrateSync.Platform.Documents.Abstractions;
+
 namespace CrateSync.Platform.Finance.Application.Receivables.Documents;
 
 public sealed record InvoiceParty(
@@ -50,8 +52,6 @@ public interface IInvoiceDocumentService
     Task<InvoiceDocument?> GetAsync(Guid tenantId, Guid invoiceId, CancellationToken cancellationToken);
 }
 
-public interface IInvoicePdfRenderer
+public interface IInvoicePdfRenderer : IDocumentRenderer<InvoiceDocument>
 {
-    bool IsConfigured { get; }
-    byte[] Render(InvoiceDocument invoice);
 }
