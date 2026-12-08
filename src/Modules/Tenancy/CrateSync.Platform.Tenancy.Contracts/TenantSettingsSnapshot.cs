@@ -14,4 +14,17 @@ public sealed record TenantSettingsSnapshot(
     string? CountryCode,
     string? Locale,
     string? TimeZone,
-    string? DateFormat);
+    string? DateFormat,
+    string? TerminologyJson = null)
+{
+    public IReadOnlyDictionary<string, string> GetTerminology()
+    {
+        if (string.IsNullOrWhiteSpace(TerminologyJson))
+            return System.Collections.Immutable.ImmutableDictionary<string, string>.Empty;
+
+        return System.Text.Json.JsonSerializer.Deserialize<
+            System.Collections.Immutable.ImmutableDictionary<string, string>>(TerminologyJson)
+            ?? System.Collections.Immutable.ImmutableDictionary<string, string>.Empty;
+    }
+}
+

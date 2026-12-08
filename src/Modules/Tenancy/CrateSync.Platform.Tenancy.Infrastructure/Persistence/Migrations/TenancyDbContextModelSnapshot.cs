@@ -110,6 +110,9 @@ namespace CrateSync.Platform.Tenancy.Infrastructure.Persistence.Migrations
                                 .HasMaxLength(20)
                                 .HasColumnType("nvarchar(20)");
 
+                            b1.Property<string>("TerminologyJson")
+                                .HasColumnType("nvarchar(max)");
+
                             b1.HasKey("TenantId");
 
                             b1.ToTable("TenantSettings", "tenancy");

@@ -29,7 +29,8 @@ public sealed class TenantPreferencesController(
                 settings.Locale,
                 settings.TimeZone,
                 settings.DateFormat,
-                settings.BrandColour
+                settings.BrandColour,
+                Terminology = settings.GetTerminology()
             });
     }
 }

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { apiFetch } from '@/services/api'
+import { resolveTerminology, type TerminologyKey, type TerminologyOverrides } from '@/services/terminology'
 
 export interface TenantPreferences {
   tenantId: string
@@ -10,6 +11,7 @@ export interface TenantPreferences {
   timeZone: string | null
   dateFormat: string | null
   brandColour: string | null
+  terminology: TerminologyOverrides
 }
 
 export const useTenantSettingsStore = defineStore('tenantSettings', () => {
@@ -33,5 +35,9 @@ export const useTenantSettingsStore = defineStore('tenantSettings', () => {
       preferences.value = result
   }
 
-  return { preferences, clear, load }
+  function terminology(key: TerminologyKey) {
+    return resolveTerminology(key, preferences.value?.terminology)
+  }
+
+  return { preferences, clear, load, terminology }
 })

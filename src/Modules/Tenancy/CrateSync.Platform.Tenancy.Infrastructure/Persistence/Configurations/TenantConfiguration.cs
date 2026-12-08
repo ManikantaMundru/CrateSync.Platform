@@ -53,6 +53,7 @@ internal sealed class TenantConfiguration
             settings.Property(x => x.Locale).HasMaxLength(35);
             settings.Property(x => x.TimeZone).HasMaxLength(100);
             settings.Property(x => x.DateFormat).HasMaxLength(20);
+            settings.Property(x => x.TerminologyJson).HasColumnType("nvarchar(max)");
         });
 
         builder.Navigation(x => x.Settings).IsRequired();

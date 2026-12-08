@@ -16,6 +16,27 @@ public sealed class TenantSettings
     public string? TimeZone { get; private set; }
     public string? DateFormat { get; private set; }
 
+    public string? TerminologyJson { get; private set; }
+
+    internal void UpdateTerminology(IReadOnlyDictionary<string, string?> labels)
+    {
+        ArgumentNullException.ThrowIfNull(labels);
+        var normalized = new SortedDictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var (key, value) in labels)
+        {
+            if (!TenantTerminology.IsValid(key, value))
+                throw new ArgumentException($"Invalid terminology label for '{key}'.");
+
+            if (!string.IsNullOrWhiteSpace(value))
+                normalized.Add(key, value.Trim());
+        }
+
+        TerminologyJson = normalized.Count == 0
+            ? null
+            : System.Text.Json.JsonSerializer.Serialize(normalized);
+    }
+
     internal void UpdateCompany(
         string? legalName,
         string? registrationNumber,
