@@ -1,5 +1,6 @@
 using CrateSync.Platform.Sales.Application.Orders.ConfirmOrder;
 using CrateSync.Platform.Api.Authorization;
+using CrateSync.Platform.Api.Background;
 using CrateSync.Platform.Api.ExceptionHandling;
 using CrateSync.Platform.Api.Tenancy;
 using CrateSync.Platform.BuildingBlocks.Application;
@@ -124,6 +125,7 @@ builder.Services.AddInventoryInfrastructure(builder.Configuration);
 
 builder.Services.AddSalesApplication();
 builder.Services.AddSalesInfrastructure(builder.Configuration);
+builder.Services.AddHostedService<OutboxWorker>();
 
 builder.Services.AddFinanceApplication();
 builder.Services.AddFinanceInfrastructure(builder.Configuration);

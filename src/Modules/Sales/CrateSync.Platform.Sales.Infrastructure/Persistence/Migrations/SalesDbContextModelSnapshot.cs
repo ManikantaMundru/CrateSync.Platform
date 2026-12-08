@@ -23,6 +23,23 @@ namespace CrateSync.Platform.Sales.Infrastructure.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("CrateSync.Platform.Sales.Infrastructure.Outbox.SalesOutboxMessage", b =>
+                {
+                    b.Property<Guid>("Id").HasColumnType("uniqueidentifier");
+                    b.Property<int>("Attempts").HasColumnType("int");
+                    b.Property<string>("EventType").IsRequired().HasMaxLength(150).HasColumnType("nvarchar(150)");
+                    b.Property<string>("LastError").HasMaxLength(500).HasColumnType("nvarchar(500)");
+                    b.Property<DateTimeOffset>("NextAttemptAtUtc").HasColumnType("datetimeoffset");
+                    b.Property<DateTimeOffset>("OccurredAtUtc").HasColumnType("datetimeoffset");
+                    b.Property<string>("Payload").IsRequired().HasColumnType("nvarchar(max)");
+                    b.Property<DateTimeOffset?>("ProcessedAtUtc").HasColumnType("datetimeoffset");
+                    b.Property<Guid>("TenantId").HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+                    b.HasIndex("ProcessedAtUtc", "NextAttemptAtUtc", "OccurredAtUtc");
+                    b.ToTable("OutboxMessages", "sales");
+                });
+
             modelBuilder.Entity("CrateSync.Platform.Sales.Domain.Orders.SalesOrder", b =>
                 {
                     b.Property<Guid>("Id")

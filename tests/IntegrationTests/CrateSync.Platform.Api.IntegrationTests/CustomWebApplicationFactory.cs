@@ -58,6 +58,7 @@ public sealed class CustomWebApplicationFactory
                 configurationBuilder.AddInMemoryCollection(
                     new Dictionary<string, string?>
                     {
+                        ["Outbox:Enabled"] = "false",
                         ["ConnectionStrings:Database"] =
                             ConnectionString,
                         ["ConnectionStrings:CrateSync"] =
@@ -118,6 +119,7 @@ public sealed class CustomWebApplicationFactory
 
         await sales.Database.ExecuteSqlRawAsync(
             """
+            DELETE FROM sales.OutboxMessages;
             DELETE FROM sales.SalesOrderLines;
             DELETE FROM sales.SalesOrders;
             """);
