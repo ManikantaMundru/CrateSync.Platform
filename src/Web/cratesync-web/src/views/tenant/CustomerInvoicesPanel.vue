@@ -304,6 +304,11 @@ async function record() {
     mobileDetail.value = true
   })
 }
+function clearFilters() {
+  search.value = ''
+  filter.value = ''
+  currency.value = ''
+}
 </script>
 <template>
   <section class="collection-stack">
@@ -441,11 +446,7 @@ async function record() {
             color="secondary"
             variant="outline"
             size="sm"
-            @click="
-              search = ''
-              filter = ''
-              currency = ''
-            "
+            @click="clearFilters"
             >Clear filters</CButton
           >
         </div>

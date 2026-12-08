@@ -281,6 +281,11 @@ async function record() {
     await detail(id)
   })
 }
+function clearFilters() {
+  search.value = ''
+  filter.value = ''
+  currency.value = ''
+}
 </script>
 <template>
   <section class="collection-stack">
@@ -419,11 +424,7 @@ async function record() {
             color="secondary"
             variant="outline"
             size="sm"
-            @click="
-              search = ''
-              filter = ''
-              currency = ''
-            "
+            @click="clearFilters"
             >Clear filters</CButton
           ><CButton v-if="!busy && !invoices.length" color="primary" size="sm" @click="openCreate"
             >Register invoice</CButton
