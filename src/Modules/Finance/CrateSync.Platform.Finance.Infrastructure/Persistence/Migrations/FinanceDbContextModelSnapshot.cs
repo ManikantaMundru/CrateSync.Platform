@@ -216,6 +216,8 @@ namespace CrateSync.Platform.Finance.Infrastructure.Persistence.Migrations
 
                     b.Property<byte[]>("RowVersion").IsConcurrencyToken().IsRequired().ValueGeneratedOnAddOrUpdate().HasColumnType("rowversion");
 
+                    b.Property<string>("DocumentSnapshotJson").HasColumnType("nvarchar(max)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId", "CustomerId");

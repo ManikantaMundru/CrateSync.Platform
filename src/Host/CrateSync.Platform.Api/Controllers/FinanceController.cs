@@ -2,6 +2,8 @@ using CrateSync.Platform.Finance.Application.Receivables.IssueCreditNote;
 using CrateSync.Platform.Finance.Application.Credit;
 using CrateSync.Platform.Finance.Application.CashFlow;
 using System.Security.Claims;
+using CrateSync.Platform.BuildingBlocks.Application;
+using CrateSync.Platform.Finance.Application.Receivables.Documents;
 using CrateSync.Platform.Finance.Application.Profitability;
 using CrateSync.Platform.InboundLogistics.Application.Shipments.Costing;
 using CrateSync.Platform.Identity.Domain.Authorization;
@@ -161,6 +163,45 @@ public sealed class FinanceController(
         }
 
         return Ok(result.Value);
+    }
+
+    [HttpGet("customer-invoices/{id:guid}/pdf")]
+    public async Task<IActionResult> DownloadCustomerInvoice(
+        Guid id,
+        [FromServices] ITenantContext tenantContext,
+        [FromServices] IInvoiceDocumentService documentService,
+        [FromServices] IInvoicePdfRenderer renderer,
+        CancellationToken cancellationToken)
+    {
+        if (!tenantContext.HasTenant ||
+            !await accessService.HasPermissionAsync(TenantPermission.ViewCosts, cancellationToken))
+            return Forbid();
+
+        var result = await sender.Send(new GetCustomerInvoiceQuery(id), cancellationToken);
+        if (result.IsFailure)
+            return this.ToProblem(result.Error);
+
+        var warehouseId = await GetSalesOrderWarehouseIdAsync(result.Value.SalesOrderId, cancellationToken);
+        if (!warehouseId.HasValue ||
+            !await accessService.CanReadWarehouseAsync(warehouseId.Value, cancellationToken))
+            return Forbid();
+
+        Response.Headers.CacheControl = "no-store";
+        if (!renderer.IsConfigured)
+            return StatusCode(503, new ProblemDetails
+            {
+                Title = "PDF generation is not configured",
+                Detail = "Configure Documents:QuestPdfLicense with an eligible license."
+            });
+
+        var document = await documentService.GetAsync(tenantContext.TenantId, id, cancellationToken);
+        if (document is null)
+            return NotFound();
+
+        var bytes = renderer.Render(document);
+        var safeNumber = new string(document.InvoiceNumber.Select(character =>
+            char.IsAsciiLetterOrDigit(character) || character == '-' ? character : '_').ToArray());
+        return File(bytes, "application/pdf", $"{safeNumber}.pdf");
     }
 
     [HttpGet("customer-invoices")]

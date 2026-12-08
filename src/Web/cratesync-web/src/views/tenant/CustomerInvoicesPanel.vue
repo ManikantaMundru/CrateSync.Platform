@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { CButton, CModal, CModalHeader, CModalTitle, CModalBody, CModalFooter } from '@coreui/vue'
 import { useAuthStore } from '@/stores/auth'
-import { apiFetch } from '@/services/api'
+import { apiFetch, apiResponse } from '@/services/api'
 interface Invoice {
   id: string
   customerId: string
@@ -310,6 +310,54 @@ function clearFilters() {
   filter.value = ''
   currency.value = ''
 }
+const documentBusy = ref(false)
+
+async function invoicePdf(preview: boolean) {
+  const invoice = selected.value
+  if (!invoice || documentBusy.value)
+    return
+
+  const popup = preview ? window.open('', '_blank') : null
+  if (preview && !popup) {
+    error.value = 'Allow popups to open the printable invoice.'
+    return
+  }
+
+  if (popup)
+    popup.opener = null
+
+  documentBusy.value = true
+  error.value = ''
+  try {
+    const response = await apiResponse('/api/finance/customer-invoices/' + invoice.id + '/pdf', {
+      headers: { Accept: 'application/pdf' },
+    })
+    const blob = await response.blob()
+    if (selected.value?.id !== invoice.id) {
+      popup?.close()
+      return
+    }
+
+    const url = URL.createObjectURL(blob)
+    if (popup) {
+      popup.location.replace(url)
+      window.setTimeout(() => URL.revokeObjectURL(url), 120000)
+    } else {
+      const link = document.createElement('a')
+      link.href = url
+      link.download = invoice.invoiceNumber.replace(/[^A-Za-z0-9-]/g, '_') + '.pdf'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 30000)
+    }
+  } catch (exception) {
+    popup?.close()
+    error.value = exception instanceof Error ? exception.message : 'Unable to generate invoice PDF.'
+  } finally {
+    documentBusy.value = false
+  }
+}
 </script>
 <template>
   <section class="collection-stack">
@@ -502,6 +550,14 @@ function clearFilters() {
               <small>{{ name(selected.customerId) }}</small>
             </div>
             <span :class="badgeClass(selected.status)">{{ statusLabel(selected.status) }}</span>
+          </div>
+          <div class="d-flex flex-wrap gap-2">
+            <CButton color="primary" variant="outline" :disabled="documentBusy" @click="invoicePdf(true)">
+              View / Print invoice
+            </CButton>
+            <CButton color="primary" :disabled="documentBusy" @click="invoicePdf(false)">
+              {{ documentBusy ? 'Generating…' : 'Download PDF' }}
+            </CButton>
           </div>
           <nav class="collection-tabs" aria-label="Invoice sections">
             <CButton

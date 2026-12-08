@@ -3,6 +3,8 @@ using CrateSync.Platform.Finance.Application.Credit;
 using CrateSync.Platform.Finance.Application.CashFlow;
 using CrateSync.Platform.Finance.Application.Profitability;
 using CrateSync.Platform.Finance.Application.Abstractions;
+using CrateSync.Platform.Finance.Application.Receivables.Documents;
+using CrateSync.Platform.Finance.Infrastructure.Documents;
 using CrateSync.Platform.Finance.Application.Settings;
 using CrateSync.Platform.Finance.Infrastructure.Persistence;
 using CrateSync.Platform.Finance.Infrastructure.Read;
@@ -53,6 +55,8 @@ public static class DependencyInjection
         services.AddScoped<ICreditNoteService, CreditNoteService>();
         services.AddScoped<IFinanceSettingsService, FinanceSettingsService>();
         services.AddScoped<ICustomerInvoiceIssuanceService, CustomerInvoiceIssuanceService>();
+        services.AddScoped<IInvoiceDocumentService, InvoiceDocumentService>();
+        services.AddSingleton<IInvoicePdfRenderer, InvoicePdfRenderer>();
         return services;
     }
 }
