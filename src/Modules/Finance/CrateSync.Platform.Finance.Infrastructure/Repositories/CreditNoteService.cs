@@ -94,21 +94,26 @@ internal sealed class CreditNoteService(FinanceDbContext db, TimeProvider clock)
             if (command.ReturnedQuantity > 0 && command.Amount > command.ReturnedQuantity * sale.UnitPrice)
                 return Conflict("Credit exceeds the original selling value of returned packages.");
             var now = clock.GetUtcNow();
+            if (string.IsNullOrWhiteSpace(command.Reference) ||
+                invoice.CreditNotes.Any(note => string.Equals(note.Reference, command.Reference.Trim(), StringComparison.OrdinalIgnoreCase)))
+                return Conflict("A unique credit note reference is required for this invoice.");
+
             var settings = await FinanceSettingsService.ReadAsync(conn, sqlTx, tenantId, ct);
-            var reference = settings.SequentialCreditNotes
+            var documentNumber = settings.SequentialCreditNotes
                 ? await DocumentNumberAllocator.NextAsync(conn, sqlTx, tenantId, "CreditNote",
                     settings.CreditNotePrefix, settings.NumberFormat, now, ct)
-                : command.Reference;
+                : null;
 
             var note = new CustomerCreditNote(
                 command.SalesOrderLineId,
                 command.ReturnedQuantity,
                 command.Amount,
                 command.Reason,
-                reference,
+                command.Reference,
                 command.Actor,
                 now,
-                command.RestockedQuantity
+                command.RestockedQuantity,
+                documentNumber
             );
             invoice.IssueCreditNote(note, sale.Quantity, sale.Quantity * sale.UnitPrice);
             if (note.RestockedQuantity > 0)

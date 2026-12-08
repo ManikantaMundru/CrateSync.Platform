@@ -28,7 +28,8 @@ public sealed record CustomerCreditNoteResponse(
     string Reason,
     string Reference,
     Guid IssuedBy,
-    DateTimeOffset IssuedAtUtc
+    DateTimeOffset IssuedAtUtc,
+    string? DocumentNumber = null
 );
 public sealed record CreditEligibleLine(
     Guid Id,

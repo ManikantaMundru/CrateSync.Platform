@@ -9,6 +9,14 @@ public partial class AddFinanceSettingsAndSequences : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.AddColumn<string>(
+            name: "DocumentNumber",
+            schema: "finance",
+            table: "CustomerCreditNotes",
+            type: "nvarchar(80)",
+            maxLength: 80,
+            nullable: true);
+
         migrationBuilder.CreateTable(
             name: "TenantFinanceSettings",
             schema: "finance",
@@ -45,6 +53,7 @@ public partial class AddFinanceSettingsAndSequences : Migration
 
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.DropColumn(name: "DocumentNumber", schema: "finance", table: "CustomerCreditNotes");
         migrationBuilder.DropTable(name: "DocumentSequences", schema: "finance");
         migrationBuilder.DropTable(name: "TenantFinanceSettings", schema: "finance");
     }

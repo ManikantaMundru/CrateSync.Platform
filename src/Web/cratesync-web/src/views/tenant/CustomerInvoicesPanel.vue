@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { CButton, CModal, CModalHeader, CModalTitle, CModalBody, CModalFooter } from '@coreui/vue'
-import type { FinanceSettings } from '@/services/financeSettings'
 import { useAuthStore } from '@/stores/auth'
 import { apiFetch } from '@/services/api'
 interface Invoice {
@@ -39,6 +38,7 @@ interface CreditNote {
   reference: string
   issuedBy: string
   issuedAtUtc: string
+  documentNumber: string | null
 }
 interface CreditLine {
   id: string
@@ -76,7 +76,6 @@ const canRestock = computed(
     auth.me?.currentTenant?.accessMode === 'SuperAdmin' ||
     auth.me?.currentTenant?.roles.includes('TenantOwner')
 )
-const autoCreditReference = ref(false)
 const creditOpen = ref(false),
   creditLine = ref(''),
   creditQty = ref<number | string>(0),
@@ -109,7 +108,7 @@ const creditValid = computed(
     Number(creditAmount.value) > 0 &&
     Number(creditAmount.value) <= creditMax.value &&
     !!creditReason.value.trim() &&
-    (autoCreditReference.value || !!creditReference.value.trim())
+    !!creditReference.value.trim()
 )
 const paymentOpen = ref(false),
   amount = ref<number | string>(''),
@@ -244,10 +243,6 @@ function openCredit() {
   creditAmount.value = ''
   creditReason.value = ''
   creditReference.value = ''
-  autoCreditReference.value = false
-  void apiFetch<FinanceSettings>('/api/finance/settings').then(settings => {
-    autoCreditReference.value = settings.sequentialCreditNotes
-  }).catch(() => {})
   error.value = ''
   creditOpen.value = true
 }
@@ -591,7 +586,7 @@ function clearFilters() {
             <h3>Credit notes</h3>
             <p v-if="!selected.creditNotes.length">No credit notes issued.</p>
             <div v-for="n in selected.creditNotes" :key="n.id" class="collection-card">
-              <strong>{{ money(n.amount, selected.currency) }} · {{ n.reference }}</strong
+              <strong>{{ money(n.amount, selected.currency) }} · {{ n.documentNumber ?? n.reference }}</strong
               ><small
                 >{{ new Date(n.issuedAtUtc).toLocaleString() }} · {{ n.returnedQuantity }} returned,
                 {{ n.restockedQuantity }} restocked</small
@@ -689,7 +684,7 @@ function clearFilters() {
             class="form-control" /></label
         ><label class="form-field"
           ><span>Unique credit note reference</span
-          ><input v-model="creditReference" maxlength="100" class="form-control" :disabled="autoCreditReference" :placeholder="autoCreditReference ? 'Automatically generated' : 'Enter reference'" /></label
+          ><input v-model="creditReference" maxlength="100" class="form-control" /></label
         ><label class="form-field"
           ><span>Reason / inspection details</span
           ><textarea

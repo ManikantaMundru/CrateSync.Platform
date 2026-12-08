@@ -163,6 +163,7 @@ namespace CrateSync.Platform.Finance.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("Amount").HasPrecision(18,2).HasColumnType("decimal(18,2)");
                     b.Property<string>("Reason").IsRequired().HasMaxLength(500).HasColumnType("nvarchar(500)");
                     b.Property<string>("Reference").IsRequired().HasMaxLength(100).HasColumnType("nvarchar(100)");
+                    b.Property<string>("DocumentNumber").HasMaxLength(80).HasColumnType("nvarchar(80)");
                     b.Property<Guid>("IssuedBy").HasColumnType("uniqueidentifier");
                     b.Property<DateTimeOffset>("IssuedAtUtc").HasColumnType("datetimeoffset");
                     b.HasKey("Id");

@@ -58,7 +58,7 @@ internal static class DocumentNumberAllocator
                 : """
                     SELECT COUNT(*) FROM finance.CustomerCreditNotes n
                     INNER JOIN finance.CustomerInvoices i ON i.Id = n.CustomerInvoiceId
-                    WHERE i.TenantId = @TenantId AND n.Reference = @Candidate;
+                    WHERE i.TenantId = @TenantId AND n.DocumentNumber = @Candidate;
                     """;
 
             if (await connection.ExecuteScalarAsync<int>(new CommandDefinition(

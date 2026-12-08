@@ -26,9 +26,9 @@ public sealed record FinanceSettingsData(
     };
 
     public bool IsValid() =>
-        DefaultPaymentTermsDays is null or (>= 0 and <= 365) &&
+        (DefaultPaymentTermsDays is null or (>= 0 and <= 365)) &&
         ValidPrefix(InvoicePrefix) && ValidPrefix(CreditNotePrefix) &&
-        NumberFormat is "Simple" or "Year" or "Month" &&
+        (NumberFormat is "Simple" or "Year" or "Month") &&
         (DefaultTaxRate is null or (>= 0 and <= 100)) &&
         (!DefaultTaxRate.HasValue || decimal.Round(DefaultTaxRate.Value, 2) == DefaultTaxRate.Value) &&
         (BankDetails?.Length ?? 0) <= 1000 &&
