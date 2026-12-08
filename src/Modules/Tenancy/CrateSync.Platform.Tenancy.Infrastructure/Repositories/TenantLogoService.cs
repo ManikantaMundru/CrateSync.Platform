@@ -56,7 +56,7 @@ internal sealed class TenantLogoService(
         {
             input.Position = 0;
             var format = Image.DetectFormat(input);
-            if (format.Name is not ("PNG" or "JPEG" or "WEBP"))
+            if (format.Name.ToUpperInvariant() is not ("PNG" or "JPEG" or "WEBP"))
                 return "Only PNG, JPEG and WebP images are supported.";
 
             input.Position = 0;
