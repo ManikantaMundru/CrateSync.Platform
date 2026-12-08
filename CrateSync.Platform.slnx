@@ -29,6 +29,12 @@
     <Project Path="src/Modules/Finance/CrateSync.Platform.Finance.Domain/CrateSync.Platform.Finance.Domain.csproj" />
     <Project Path="src/Modules/Finance/CrateSync.Platform.Finance.Infrastructure/CrateSync.Platform.Finance.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Invoicing/">
+    <Project Path="src/Modules/Invoicing/CrateSync.Platform.Invoicing.Application/CrateSync.Platform.Invoicing.Application.csproj" />
+    <Project Path="src/Modules/Invoicing/CrateSync.Platform.Invoicing.Contracts/CrateSync.Platform.Invoicing.Contracts.csproj" />
+    <Project Path="src/Modules/Invoicing/CrateSync.Platform.Invoicing.Domain/CrateSync.Platform.Invoicing.Domain.csproj" />
+    <Project Path="src/Modules/Invoicing/CrateSync.Platform.Invoicing.Infrastructure/CrateSync.Platform.Invoicing.Infrastructure.csproj" />
+  </Folder>
   <Folder Name="/src/Modules/Identity/">
     <Project Path="src/Modules/Identity/CrateSync.Platform.Identity.Domain/CrateSync.Platform.Identity.Domain.csproj" />
     <Project Path="src/Modules/Identity/CrateSync.Platform.Identity.Infrastructure/CrateSync.Platform.Identity.Infrastructure.csproj" />
