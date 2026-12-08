@@ -1,0 +1,154 @@
+<script setup lang="ts">
+import { reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { apiFetch } from '@/services/api'
+
+const route = useRoute()
+const fields = [
+  { key: 'legalName', label: 'Legal company name', maxLength: 200 },
+  { key: 'registrationNumber', label: 'Registration number', maxLength: 100 },
+  { key: 'taxNumber', label: 'Tax / VAT number', maxLength: 100 },
+  { key: 'billingAddress', label: 'Billing address', maxLength: 500 },
+  { key: 'email', label: 'Email', maxLength: 254 },
+  { key: 'phone', label: 'Phone', maxLength: 50 },
+  { key: 'logoUrl', label: 'Logo URL (HTTPS)', maxLength: 1000 },
+  { key: 'brandColour', label: 'Brand colour (#RRGGBB)', maxLength: 7 },
+] as const
+
+type Field = typeof fields[number]['key']
+type Settings = Record<Field, string | null> & { name: string }
+
+const form = reactive<Record<Field, string>>({
+  legalName: '',
+  registrationNumber: '',
+  taxNumber: '',
+  billingAddress: '',
+  email: '',
+  phone: '',
+  logoUrl: '',
+  brandColour: '',
+})
+
+const organisationName = ref('')
+const loading = ref(false)
+const saving = ref(false)
+const loaded = ref(false)
+const error = ref('')
+const success = ref('')
+let requestVersion = 0
+
+async function load() {
+  const version = ++requestVersion
+  loading.value = true
+  loaded.value = false
+  saving.value = false
+  error.value = ''
+  success.value = ''
+
+  try {
+    const settings = await apiFetch<Settings>('/api/tenant/settings')
+    if (version !== requestVersion)
+      return
+
+    organisationName.value = settings.name
+    for (const field of fields)
+      form[field.key] = settings[field.key] ?? ''
+
+    loaded.value = true
+  } catch (exception) {
+    if (version === requestVersion)
+      error.value = exception instanceof Error ? exception.message : 'Unable to load settings.'
+  } finally {
+    if (version === requestVersion)
+      loading.value = false
+  }
+}
+
+async function save() {
+  if (!loaded.value || saving.value)
+    return
+
+  const version = requestVersion
+  saving.value = true
+  error.value = ''
+  success.value = ''
+
+  try {
+    const payload = Object.fromEntries(
+      fields.map(field => [field.key, form[field.key].trim() || null]),
+    )
+
+    await apiFetch<void>('/api/tenant/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+
+    if (version === requestVersion)
+      success.value = 'Company settings saved.'
+  } catch (exception) {
+    if (version === requestVersion)
+      error.value = exception instanceof Error ? exception.message : 'Unable to save settings.'
+  } finally {
+    if (version === requestVersion)
+      saving.value = false
+  }
+}
+
+watch(() => route.params.tenantId, load, { immediate: true })
+</script>
+
+<template>
+  <section>
+    <h1 class="h3">Company Settings</h1>
+    <p class="text-body-secondary">
+      Manage the company information and branding used for future customer documents.
+    </p>
+
+    <div v-if="error" class="alert alert-danger" role="alert">{{ error }}</div>
+    <div v-if="success" class="alert alert-success" role="status">{{ success }}</div>
+    <p v-if="loading" role="status">Loading company settings…</p>
+    <button v-else-if="!loaded" class="btn btn-outline-primary" @click="load">
+      Retry
+    </button>
+
+    <form v-if="loaded" class="card" @submit.prevent="save">
+      <div class="card-body">
+        <h2 class="h5">{{ organisationName }}</h2>
+        <div class="row g-3">
+          <div
+            v-for="field in fields"
+            :key="field.key"
+            :class="field.key === 'billingAddress' ? 'col-12' : 'col-12 col-md-6'"
+          >
+            <label :for="field.key" class="form-label">{{ field.label }}</label>
+            <textarea
+              v-if="field.key === 'billingAddress'"
+              :id="field.key"
+              v-model="form[field.key]"
+              class="form-control"
+              :maxlength="field.maxLength"
+              :disabled="saving"
+              rows="3"
+            />
+            <input
+              v-else
+              :id="field.key"
+              v-model="form[field.key]"
+              class="form-control"
+              :type="field.key === 'email' ? 'email' : field.key === 'logoUrl' ? 'url' : 'text'"
+              :maxlength="field.maxLength"
+              :disabled="saving"
+            />
+          </div>
+        </div>
+        <p class="form-text mt-3">
+          All fields are optional. The logo URL is stored only; no image is fetched by the server.
+        </p>
+        <button type="submit" class="btn btn-primary" :disabled="saving">
+          {{ saving ? 'Saving…' : 'Save settings' }}
+        </button>
+      </div>
+    </form>
+  </section>
+</template>

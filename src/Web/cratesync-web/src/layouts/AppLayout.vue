@@ -129,6 +129,11 @@ const tenantLinks = computed(() => {
 
   if (canManageTenant.value) {
     links.push({
+      label: 'Company Settings',
+      suffix: '/settings',
+      icon: 'cil-settings',
+    })
+    links.push({
       label: 'Users',
       suffix: '/users',
       icon: 'cil-people',
