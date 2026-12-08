@@ -93,47 +93,47 @@ const tenantLinks = computed(() => {
 
   const links = [
     {
-      label: 'Dashboard',
+      label: settingsStore.terminology('dashboard'),
       suffix: '',
       icon: 'cil-speedometer',
     },
     {
-      label: 'Products',
+      label: settingsStore.terminology('products'),
       suffix: '/products',
       icon: 'cil-list',
     },
     {
-      label: 'Sales',
+      label: settingsStore.terminology('sales'),
       suffix: '/sales',
       icon: 'cil-cart',
     },
     {
-      label: 'Inbound Shipments',
+      label: settingsStore.terminology('inboundShipments'),
       suffix: '/shipments',
       icon: 'cil-truck',
     },
     {
-      label: 'Inventory',
+      label: settingsStore.terminology('inventory'),
       suffix: '/inventory',
       icon: 'cil-storage',
     },
     {
-      label: 'Customers',
+      label: settingsStore.terminology('customers'),
       suffix: '/customers',
       icon: 'cil-people',
     },
     {
-      label: 'Suppliers',
+      label: settingsStore.terminology('suppliers'),
       suffix: '/suppliers',
       icon: 'cil-user',
     },
     {
-      label: 'Finance',
+      label: settingsStore.terminology('finance'),
       suffix: '/finance',
       icon: 'cil-money',
     },
     {
-      label: 'Warehouses',
+      label: settingsStore.terminology('warehouses'),
       suffix: '/warehouses',
       icon: 'cil-industry',
     },
@@ -146,7 +146,7 @@ const tenantLinks = computed(() => {
       icon: 'cil-settings',
     })
     links.push({
-      label: 'Users',
+      label: settingsStore.terminology('users'),
       suffix: '/users',
       icon: 'cil-people',
     })
