@@ -57,11 +57,12 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
 
     public IReadOnlyCollection<CustomerCreditNote> CreditNotes => _creditNotes.AsReadOnly();
     public decimal CreditedAmount => _creditNotes.Sum(x => x.Amount);
-    public decimal NetAmount => TotalAmount - CreditedAmount;
-    public decimal RefundLiability => Math.Max(0, AmountPaid - NetAmount);
+    private ReceivableSettlement Settlement => new(TotalAmount, CreditedAmount, AmountPaid);
+    public decimal NetAmount => Settlement.NetAmount;
+    public decimal RefundLiability => Settlement.RefundLiability;
     public decimal TotalAmount => _lines.Sum(x => x.LineTotal);
     public decimal AmountPaid => _payments.Sum(x => x.Amount.Amount);
-    public decimal OutstandingAmount => Math.Max(0, NetAmount - AmountPaid);
+    public decimal OutstandingAmount => Settlement.OutstandingAmount;
 
     public static CustomerInvoice Create(
         Guid tenantId,
@@ -252,20 +253,7 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
         UpdatedAtUtc = occurredAtUtc;
     }
 
-    private void RecalculateStatus()
-    {
-        if (NetAmount <= AmountPaid)
-        {
-            Status = InvoiceStatus.Paid;
-            return;
-        }
-        Status = AmountPaid switch
-        {
-            <= 0 => InvoiceStatus.Pending,
-            var paid when paid < NetAmount => InvoiceStatus.Partial,
-            _ => InvoiceStatus.Paid
-        };
-    }
+    private void RecalculateStatus() => Status = Settlement.Status;
 
     private static string NormalizeInvoiceNumber(string invoiceNumber)
     {

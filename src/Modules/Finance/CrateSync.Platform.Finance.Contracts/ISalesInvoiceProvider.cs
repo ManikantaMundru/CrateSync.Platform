@@ -13,6 +13,10 @@ public sealed record SalesInvoiceSummary(
     DateTimeOffset InvoiceDateUtc,
     DateTimeOffset? DueAtUtc);
 
+public sealed record SalesCustomerPayment(
+    Guid Id, decimal Amount, string Reference, DateTimeOffset PaidAtUtc,
+    string? Method, Guid? RecordedBy, DateTimeOffset? RecordedAtUtc);
+
 public sealed record SalesInvoicePdf(string FileName, byte[] Content);
 
 /// <summary>
@@ -27,6 +31,9 @@ public interface ISalesInvoiceProvider
         Guid tenantId,
         Guid salesOrderId,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<SalesCustomerPayment>> GetPaymentsAsync(
+        Guid tenantId, Guid salesOrderId, CancellationToken cancellationToken = default);
 
     Task<SalesInvoicePdf?> GetPdfAsync(
         Guid tenantId,
