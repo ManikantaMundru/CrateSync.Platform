@@ -1,4 +1,5 @@
 using CrateSync.Platform.Documents.QuestPdf;
+using CrateSync.Platform.Finance.Contracts;
 using CrateSync.Platform.Finance.Application.Receivables.IssueCreditNote;
 using CrateSync.Platform.Finance.Application.Credit;
 using CrateSync.Platform.Finance.Application.CashFlow;
@@ -59,6 +60,7 @@ public static class DependencyInjection
         services.AddScoped<IInvoiceDocumentService, InvoiceDocumentService>();
         services.AddDocumentRendering();
         services.AddSingleton<IInvoicePdfRenderer, InvoicePdfRenderer>();
+        services.AddScoped<ISalesInvoiceProvider, SalesInvoiceProvider>();
         return services;
     }
 }

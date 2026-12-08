@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { CButton, CModal, CModalHeader, CModalTitle, CModalBody, CModalFooter } from '@coreui/vue'
 import { apiFetch } from '@/services/api'
+import SalesOrderInvoicePanel from './SalesOrderInvoicePanel.vue'
 import { useAuthStore } from '@/stores/auth'
 interface Warehouse {
   id: string
@@ -104,7 +105,7 @@ const search = ref(''),
   warehouseFilter = ref(''),
   page = ref(1),
   pageSize = ref(10)
-const detailTab = ref<'Overview' | 'Order lines' | 'Delivery'>('Overview')
+const detailTab = ref<'Overview' | 'Order lines' | 'Delivery' | 'Invoice'>('Overview')
 const mobileDetail = ref(false),
   picker = ref(false),
   productSearch = ref(''),
@@ -127,7 +128,13 @@ watch([search, warehouseFilter, filter, pageSize], () => (page.value = 1))
 watch(pages, (value) => {
   if (page.value > value) page.value = value
 })
-const tabs = ['Overview', 'Order lines', 'Delivery'] as const
+const tabs = computed(() => {
+  const result: Array<'Overview' | 'Order lines' | 'Delivery' | 'Invoice'> = ['Overview', 'Order lines', 'Delivery']
+  const order = selected.value
+  if (order && (canAdmin(order.warehouseId) || tenant.value?.roles.includes('Finance')))
+    result.push('Invoice')
+  return result
+})
 const canEdit = computed(
   () =>
     !!selected.value &&
@@ -844,6 +851,12 @@ function selectStock(id: string) {
               >
             </div>
           </section>
+          <SalesOrderInvoicePanel
+            v-else-if="detailTab === 'Invoice' && tabs.includes('Invoice')"
+            :key="selected.id"
+            :order-id="selected.id"
+            :order-status="status(selected.status)"
+          />
           <section v-else class="sales-stack">
             <h3>Delivery address</h3>
             <p>{{ selected.addressLine1 }}, {{ selected.city }}, {{ selected.country }}</p>
