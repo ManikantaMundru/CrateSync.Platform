@@ -22,7 +22,7 @@ public sealed record SalesOrderFulfilledIntegrationEvent
         OccurredAtUtc = occurredAtUtc;
     }
 
-    public Guid Id { get; }
+    public Guid Id { get; init; }
 
     public Guid TenantId { get; }
 

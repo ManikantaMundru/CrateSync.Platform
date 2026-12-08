@@ -1,3 +1,5 @@
+using CrateSync.Platform.BuildingBlocks.Application.Events;
+using CrateSync.Platform.Sales.Infrastructure.Outbox;
 using CrateSync.Platform.Sales.Application.Orders.ConfirmOrder;
 using CrateSync.Platform.Sales.Application.Abstractions;
 using CrateSync.Platform.Sales.Infrastructure.Persistence;
@@ -39,6 +41,7 @@ public static class DependencyInjection
         services.AddScoped<ISalesOrderReadService, SalesOrderReadService>();
 
         services.AddScoped<ISalesConfirmationService, SalesConfirmationService>();
+        services.AddScoped<IOutboxDispatcher, SalesOutboxDispatcher>();
         return services;
     }
 }
