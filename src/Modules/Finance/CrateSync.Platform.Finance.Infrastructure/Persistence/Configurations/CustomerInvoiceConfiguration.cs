@@ -43,6 +43,7 @@ internal sealed class CustomerInvoiceConfiguration
         builder.Property(x => x.UpdatedAtUtc).IsRequired();
         builder.Property(x => x.VoidAtUtc);
         builder.Property(x => x.DueAtUtc);
+        builder.Property(x => x.DocumentSnapshotJson).HasColumnType("nvarchar(max)");
         builder.Property<byte[]>("RowVersion").IsRequired().IsRowVersion();
 
         builder.Ignore(x => x.TotalAmount);

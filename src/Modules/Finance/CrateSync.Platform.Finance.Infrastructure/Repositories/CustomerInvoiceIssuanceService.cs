@@ -1,3 +1,5 @@
+using System.Text.Json;
+using CrateSync.Platform.Finance.Infrastructure.Read;
 using CrateSync.Platform.Finance.Application.Abstractions;
 using CrateSync.Platform.Finance.Application.Credit;
 using CrateSync.Platform.Finance.Domain.Common;
@@ -62,6 +64,10 @@ internal sealed class CustomerInvoiceIssuanceService(
             notification.OccurredAtUtc,
             now,
             terms);
+
+        var document = await InvoiceSnapshotReader.ReadAsync(
+            connection, sqlTransaction, invoice, settings, cancellationToken);
+        invoice.CaptureDocumentSnapshot(JsonSerializer.Serialize(document));
 
         repository.Add(invoice);
         await unitOfWork.SaveChangesAsync(cancellationToken);
