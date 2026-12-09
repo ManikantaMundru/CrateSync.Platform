@@ -19,6 +19,7 @@ internal sealed class CustomerInvoiceRepository(
             .Include(x => x.Lines)
             .Include(x => x.Payments)
             .Include(x => x.CreditNotes)
+            .Include(x => x.Refunds)
             .SingleOrDefaultAsync(
                 x => x.Id == id &&
                      x.TenantId == tenantId,
@@ -34,6 +35,7 @@ internal sealed class CustomerInvoiceRepository(
             .Include(x => x.Lines)
             .Include(x => x.Payments)
             .Include(x => x.CreditNotes)
+            .Include(x => x.Refunds)
             .SingleOrDefaultAsync(
                 x => x.TenantId == tenantId &&
                      x.SalesOrderId == salesOrderId,

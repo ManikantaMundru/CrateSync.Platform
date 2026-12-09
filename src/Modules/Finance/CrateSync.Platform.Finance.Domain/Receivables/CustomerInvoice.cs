@@ -9,6 +9,7 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
     private readonly List<CustomerInvoiceLine> _lines = [];
     private readonly List<CustomerPayment> _payments = [];
     private readonly List<CustomerCreditNote> _creditNotes = [];
+    private readonly List<CustomerRefund> _refunds = [];
 
     private CustomerInvoice()
     {
@@ -57,7 +58,10 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
 
     public IReadOnlyCollection<CustomerCreditNote> CreditNotes => _creditNotes.AsReadOnly();
     public decimal CreditedAmount => _creditNotes.Sum(x => x.Amount);
-    private ReceivableSettlement Settlement => new(TotalAmount, CreditedAmount, AmountPaid);
+    public IReadOnlyCollection<CustomerRefund> Refunds => _refunds.AsReadOnly();
+    public decimal AmountRefunded => _refunds.Sum(refund => refund.Amount);
+    public decimal NetCollected => Settlement.NetCollected;
+    private ReceivableSettlement Settlement => new(TotalAmount, CreditedAmount, AmountPaid, AmountRefunded);
     public decimal NetAmount => Settlement.NetAmount;
     public decimal RefundLiability => Settlement.RefundLiability;
     public decimal TotalAmount => _lines.Sum(x => x.LineTotal);
@@ -240,12 +244,45 @@ public sealed class CustomerInvoice : AggregateRoot<CustomerInvoiceId>
         RecalculateStatus();
     }
 
+    public CustomerRefund RecordRefund(decimal amount, string reference, string method, string? notes,
+        Guid actor, DateTimeOffset refundedAtUtc, DateTimeOffset recordedAtUtc)
+    {
+        if (Status == InvoiceStatus.Void)
+            throw new InvalidOperationException("A void invoice cannot be refunded.");
+        if (amount <= 0 || amount > 9999999999999999.99m || decimal.Round(amount, 2) != amount)
+            throw new InvalidOperationException("Refund must be positive with at most two decimal places.");
+        if (amount > RefundLiability)
+            throw new InvalidOperationException("Refund exceeds the remaining refund liability.");
+        if (string.IsNullOrWhiteSpace(reference) || reference.Trim().Length > 100)
+            throw new InvalidOperationException("A valid refund reference is required.");
+        if (_refunds.Any(refund => string.Equals(refund.Reference, reference.Trim(), StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Refund reference already recorded for this invoice.");
+        if (method is not ("Cash" or "BankTransfer" or "UPI" or "Cheque" or "Other"))
+            throw new InvalidOperationException("Invalid refund method.");
+        if (notes?.Length > 500 || actor == Guid.Empty)
+            throw new InvalidOperationException("Invalid refund audit details.");
+
+        // Do not backdate a refund before the payments and credits supporting its liability.
+        var earliest = _payments.Select(payment => payment.PaidAtUtc)
+            .Concat(_creditNotes.Select(note => note.IssuedAtUtc))
+            .Append(InvoiceDateUtc).Max();
+        if (refundedAtUtc < earliest || refundedAtUtc > recordedAtUtc)
+            throw new InvalidOperationException("Refund date must follow the supporting payments and credits and cannot be in the future.");
+
+        var refund = new CustomerRefund(amount, Currency.Code, reference.Trim(), method,
+            notes?.Trim(), actor, refundedAtUtc.ToUniversalTime(), recordedAtUtc.ToUniversalTime());
+        _refunds.Add(refund);
+        UpdatedAtUtc = recordedAtUtc;
+        RecalculateStatus();
+        return refund;
+    }
+
     public void Void(DateTimeOffset occurredAtUtc)
     {
         if (Status == InvoiceStatus.Void)
             return;
 
-        if (_payments.Count > 0 || _creditNotes.Count > 0)
+        if (_payments.Count > 0 || _creditNotes.Count > 0 || _refunds.Count > 0)
             throw new InvalidOperationException("An invoice with recorded payments cannot be voided.");
 
         Status = InvoiceStatus.Void;
