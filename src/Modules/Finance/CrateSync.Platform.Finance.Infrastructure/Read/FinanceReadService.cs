@@ -162,6 +162,13 @@ internal sealed class FinanceReadService(
                 OrderId = invoice.SalesOrderId,
                 TenantId = tenantId
             }, cancellationToken: cancellationToken))).AsList();
+        var refunds = (await connection.QueryAsync<CustomerRefundResponse>(new CommandDefinition("""
+            SELECT Id, Amount, Currency, Reference, Method, Notes, RecordedBy, RefundedAtUtc, RecordedAtUtc
+            FROM finance.CustomerRefunds
+            WHERE CustomerInvoiceId = @InvoiceId
+            ORDER BY RefundedAtUtc DESC, Id;
+            """, new { InvoiceId = invoiceId }, cancellationToken: cancellationToken))).AsList();
+        var refunded = refunds.Sum(x => x.Amount);
         var credited = credits.Sum(x => x.Amount);
         var total = lines.Sum(x => x.LineTotal);
         var paid = payments.Sum(x => x.Amount);
@@ -175,12 +182,12 @@ internal sealed class FinanceReadService(
             invoice.Status,
             total,
             paid,
-            Math.Max(0, total - credited - paid),
+            Math.Max(0, total - credited - paid + refunded),
             invoice.InvoiceDateUtc,
             invoice.CreatedAtUtc,
             invoice.UpdatedAtUtc,
             lines,
-            payments, credited, total - credited, Math.Max(0, paid - total + credited), credits, eligible);
+            payments, credited, total - credited, Math.Max(0, paid - refunded - total + credited), credits, eligible, refunded, refunds);
     }
 
     public async Task<IReadOnlyCollection<CustomerInvoiceSummaryResponse>>
@@ -202,7 +209,8 @@ internal sealed class FinanceReadService(
                 COALESCE(payments.AmountPaid, 0) AS AmountPaid,
                 CAST(
                     CASE
-                        WHEN balance.NetAmount > COALESCE(payments.AmountPaid, 0) THEN balance.NetAmount - COALESCE(payments.AmountPaid, 0)
+                        WHEN balance.NetAmount > COALESCE(payments.AmountPaid, 0) - COALESCE(refunds.Amount, 0)
+                            THEN balance.NetAmount - COALESCE(payments.AmountPaid, 0) + COALESCE(refunds.Amount, 0)
                         ELSE 0
                     END AS decimal(28, 2)
                 ) AS OutstandingAmount,
@@ -211,10 +219,12 @@ internal sealed class FinanceReadService(
                 CAST(balance.NetAmount AS decimal(28, 2)) AS NetAmount,
                 CAST(
                     CASE
-                        WHEN COALESCE(payments.AmountPaid, 0) > balance.NetAmount THEN COALESCE(payments.AmountPaid, 0) - balance.NetAmount
+                        WHEN COALESCE(payments.AmountPaid, 0) - COALESCE(refunds.Amount, 0) > balance.NetAmount
+                            THEN COALESCE(payments.AmountPaid, 0) - COALESCE(refunds.Amount, 0) - balance.NetAmount
                         ELSE 0
                     END AS decimal(28, 2)
-                ) AS RefundLiability
+                ) AS RefundLiability,
+                CAST(COALESCE(refunds.Amount, 0) AS decimal(28, 2)) AS AmountRefunded
             FROM
                 finance.CustomerInvoices i
                 OUTER APPLY (
@@ -241,6 +251,11 @@ internal sealed class FinanceReadService(
                     WHERE
                         CustomerInvoiceId = i.Id
                 ) credits
+                OUTER APPLY (
+                    SELECT SUM(Amount) AS Amount
+                    FROM finance.CustomerRefunds
+                    WHERE CustomerInvoiceId = i.Id
+                ) refunds
                 CROSS APPLY (
                     SELECT
                         COALESCE(lines.TotalAmount, 0) - COALESCE(credits.Amount, 0) AS NetAmount

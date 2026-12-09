@@ -77,6 +77,29 @@ internal sealed class CashFlowReadService(ISqlConnectionFactory connectionFactor
                     WHERE
                         p.PaidAtUtc >= @FromUtc
                         AND p.PaidAtUtc < @ToUtc
+                    UNION ALL
+                    SELECT
+                        r.Id,
+                        'Payment',
+                        i.Id,
+                        i.InvoiceNumber,
+                        i.CustomerId,
+                        COALESCE(c.Name, CONVERT(nvarchar(36), i.CustomerId)),
+                        i.SalesOrderId,
+                        r.RefundedAtUtc,
+                        r.Amount,
+                        r.Currency,
+                        r.Reference,
+                        r.Method,
+                        r.Notes,
+                        CASE WHEN i.Status IN (1, 2, 3)
+                            AND r.Amount > 0 AND r.Currency = i.Currency THEN 1 ELSE 0 END
+                    FROM finance.CustomerRefunds r
+                    JOIN finance.CustomerInvoices i ON i.Id = r.CustomerInvoiceId
+                        AND i.TenantId = @TenantId
+                    LEFT JOIN partners.Customers c ON c.Id = i.CustomerId
+                        AND c.TenantId = i.TenantId
+                    WHERE r.RefundedAtUtc >= @FromUtc AND r.RefundedAtUtc < @ToUtc
                 ) t
             WHERE
                 (

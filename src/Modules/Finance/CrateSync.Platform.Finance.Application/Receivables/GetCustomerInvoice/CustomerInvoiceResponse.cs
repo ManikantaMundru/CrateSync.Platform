@@ -17,7 +17,11 @@ public sealed record CustomerInvoiceResponse(
     IReadOnlyCollection<CustomerPaymentResponse> Payments,
     decimal CreditedAmount, decimal NetAmount, decimal RefundLiability,
     IReadOnlyCollection<CustomerCreditNoteResponse> CreditNotes,
-    IReadOnlyCollection<CreditEligibleLine> CreditEligibleLines);
+    IReadOnlyCollection<CreditEligibleLine> CreditEligibleLines,
+    decimal AmountRefunded = 0, IReadOnlyCollection<CustomerRefundResponse>? Refunds = null);
+
+public sealed record CustomerRefundResponse(Guid Id, decimal Amount, string Currency, string Reference,
+    string Method, string? Notes, Guid RecordedBy, DateTimeOffset RefundedAtUtc, DateTimeOffset RecordedAtUtc);
 
 public sealed record CustomerCreditNoteResponse(
     Guid Id,

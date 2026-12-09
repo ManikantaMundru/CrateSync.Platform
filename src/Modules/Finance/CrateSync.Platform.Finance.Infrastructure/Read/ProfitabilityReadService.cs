@@ -45,7 +45,7 @@ internal sealed class ProfitabilityReadService(ISqlConnectionFactory connectionF
                 CAST(COALESCE(pay.PaidInPeriod, 0) AS decimal(28, 2)) AS PaidInPeriod,
                 CASE
                     WHEN i.Status = 3
-                    AND COALESCE(pay.AmountPaid, 0) >= it.Total - COALESCE(cr.Total, 0) THEN CASE
+                    AND COALESCE(pay.AmountPaid, 0) - COALESCE(refunds.Amount, 0) >= it.Total - COALESCE(cr.Total, 0) THEN CASE
                         WHEN cr.LastCreditAtUtc IS NULL
                         OR pay.LastPaidAtUtc > cr.LastCreditAtUtc THEN pay.LastPaidAtUtc
                         ELSE cr.LastCreditAtUtc
@@ -55,7 +55,9 @@ internal sealed class ProfitabilityReadService(ISqlConnectionFactory connectionF
                 CAST(COALESCE(cr.Total, 0) AS decimal(28, 2)) AS InvoiceCredits,
                 CAST(COALESCE(lc.Total, 0) AS decimal(28, 2)) AS LineCredits,
                 COALESCE(lc.Restocked, 0) AS RestockedQuantity,
-                CAST(COALESCE(it.Total, 0) - COALESCE(cr.Total, 0) AS decimal(28, 2)) AS NetInvoiceTotal
+                CAST(COALESCE(it.Total, 0) - COALESCE(cr.Total, 0) AS decimal(28, 2)) AS NetInvoiceTotal,
+                CAST(COALESCE(refunds.Amount, 0) AS decimal(28, 2)) AS AmountRefunded,
+                CAST(COALESCE(refunds.InPeriod, 0) AS decimal(28, 2)) AS RefundedInPeriod
             FROM
                 sales.SalesOrders o
                 JOIN sales.SalesOrderLines l ON l.SalesOrderId = o.Id
@@ -116,6 +118,13 @@ internal sealed class ProfitabilityReadService(ISqlConnectionFactory connectionF
                         CustomerInvoiceId = i.Id
                 ) cr
                 OUTER APPLY (
+                    SELECT SUM(r.Amount) AS Amount,
+                        SUM(CASE WHEN r.RefundedAtUtc >= @FromUtc AND r.RefundedAtUtc < @ToUtc
+                            THEN r.Amount ELSE 0 END) AS InPeriod
+                    FROM finance.CustomerRefunds r
+                    WHERE r.CustomerInvoiceId = i.Id
+                ) refunds
+                OUTER APPLY (
                     SELECT
                         SUM(Amount) AS Total,
                         SUM(RestockedQuantity) AS Restocked
@@ -138,6 +147,7 @@ internal sealed class ProfitabilityReadService(ISqlConnectionFactory connectionF
                         @DateBasis = 'Payments'
                         AND (
                             pay.PaidInPeriod > 0
+                            OR refunds.InPeriod > 0
                             OR EXISTS (
                                 SELECT
                                     1

@@ -49,7 +49,7 @@ internal sealed class InvoiceDocumentService(
             invoice.Currency.Code, invoice.Status.ToString(), invoice.TotalAmount,
             invoice.CreditedAmount, invoice.AmountPaid,
             invoice.Status == InvoiceStatus.Void ? 0 : invoice.OutstandingAmount,
-            invoice.RefundLiability, legacy, clock.GetUtcNow(), snapshot);
+            invoice.RefundLiability, legacy, clock.GetUtcNow(), snapshot, invoice.AmountRefunded);
 
         await transaction.CommitAsync(cancellationToken);
         return document;

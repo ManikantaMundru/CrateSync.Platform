@@ -45,7 +45,7 @@ public sealed record InvoiceDocument(
     decimal RefundLiability,
     bool IsLegacyReconstruction,
     DateTimeOffset BalanceAsOfUtc,
-    InvoiceDocumentSnapshot Snapshot);
+    InvoiceDocumentSnapshot Snapshot, decimal AmountRefunded = 0);
 
 public interface IInvoiceDocumentService
 {
