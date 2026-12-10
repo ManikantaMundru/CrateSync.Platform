@@ -6,9 +6,10 @@ import DashboardWidget from '@/components/dashboard/DashboardWidget.vue'
 import DashboardBarTable from '@/components/dashboard/DashboardBarTable.vue'
 import DashboardFilters from '@/components/dashboard/DashboardFilters.vue'
 import OperationsDashboard from '@/components/dashboard/OperationsDashboard.vue'
+import WarehouseDashboard from '@/components/dashboard/WarehouseDashboard.vue'
 import {
-  getDashboardCapabilities, getDashboardOverview, getDashboardOperations, formatDashboardMoney,
-  type DashboardCapabilities, type DashboardFilter, type DashboardOverview, type DashboardOperations,
+  getDashboardCapabilities, getDashboardOverview, getDashboardOperations, getWarehouseDashboard, formatDashboardMoney,
+  type DashboardCapabilities, type DashboardFilter, type DashboardOverview, type DashboardOperations, type WarehouseDashboardData,
 } from '@/services/dashboard'
 
 const auth = useAuthStore()
@@ -17,6 +18,8 @@ const capabilities = ref<DashboardCapabilities | null>(null)
 const overview = ref<DashboardOverview | null>(null)
 const operations = ref<DashboardOperations | null>(null)
 const operationsError = ref('')
+const warehouseData = ref<WarehouseDashboardData | null>(null)
+const warehouseError = ref('')
 const filter = ref<DashboardFilter>({ from: '', to: '', warehouseId: '' })
 const currency = ref('')
 const busy = ref(false)
@@ -32,6 +35,11 @@ const title = computed(() => {
   if (tenant.value?.roles.includes('TenantAdmin')) return 'Operations overview'
   return 'Warehouse overview'
 })
+const availableCurrencies = computed(() => [...new Set([
+  ...(overview.value?.currencies.map(row => row.currency) ?? []),
+  ...(warehouseData.value?.paymentMethods.map(row => row.currency) ?? []),
+  ...(warehouseData.value?.outstandingInvoices.map(row => row.currency) ?? []),
+])].sort())
 const money = computed(() => overview.value?.currencies.find(row => row.currency === currency.value))
 const format = (amount: number) => formatDashboardMoney(amount, currency.value)
 const orders = computed(() => overview.value ? [
@@ -55,6 +63,8 @@ async function refresh(reset = false) {
   if (!tenant.value || !auth.isAuthenticated) return
   operations.value = null
   operationsError.value = ''
+  warehouseData.value = null
+  warehouseError.value = ''
   if (!reset && filter.value.from && filter.value.to && filter.value.from > filter.value.to) {
     error.value = 'From date must not be after To date.'
     overview.value = null
@@ -85,7 +95,20 @@ async function refresh(reset = false) {
     if (!currencies.includes(currency.value))
       currency.value = access.baseCurrency && currencies.includes(access.baseCurrency)
         ? access.baseCurrency : currencies[0] ?? ''
-    if (access.canViewOperations) {
+    const administered = access.administeredWarehouseIds ?? []
+    if (administered.length && (filter.value.warehouseId ? administered.includes(filter.value.warehouseId) : !access.tenantWide)) {
+      try {
+        const data = await getWarehouseDashboard(filter.value, controller.signal)
+        if (isCurrent()) {
+          warehouseData.value = data
+          if (!currency.value) currency.value = data.paymentMethods[0]?.currency ?? data.outstandingInvoices[0]?.currency ?? ''
+        }
+      } catch (exception) {
+        if (isCurrent() && !controller.signal.aborted)
+          warehouseError.value = exception instanceof Error ? exception.message : 'Unable to load warehouse operations.'
+      }
+    }
+    if (access.canViewOperations && isCurrent()) {
       try {
         const analytics = await getDashboardOperations(filter.value, controller.signal)
         if (isCurrent()) operations.value = analytics
@@ -175,10 +198,10 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div v-if="capabilities?.canViewCollections && overview.currencies.length" class="d-flex align-items-center gap-2 flex-wrap">
+      <div v-if="availableCurrencies.length" class="d-flex align-items-center gap-2 flex-wrap">
         <label for="dashboard-currency" class="form-label mb-0">Reporting currency</label>
         <select id="dashboard-currency" v-model="currency" class="form-select w-auto">
-          <option v-for="row in overview.currencies" :key="row.currency" :value="row.currency">{{ row.currency }}</option>
+          <option v-for="code in availableCurrencies" :key="code" :value="code">{{ code }}</option>
         </select>
       </div>
       <div v-if="money" class="row g-3">
@@ -227,6 +250,9 @@ onBeforeUnmount(() => {
         {{ overview.orders.missingInvoices }} fulfilled order(s) in this period are awaiting invoice registration.
         Refresh later or contact Finance if they remain outstanding.
       </div>
+      <div v-if="warehouseError" class="alert alert-warning" role="alert">{{ warehouseError }}</div>
+      <WarehouseDashboard v-if="warehouseData && tenant && capabilities"
+        :data="warehouseData" :currency="currency" :tenant-id="tenant.tenantId" :time-zone="capabilities.timeZone" />
       <div v-if="operationsError" class="alert alert-warning" role="alert">{{ operationsError }}</div>
       <OperationsDashboard v-if="operations && capabilities?.canViewOperations && tenant"
         :data="operations" :currency="currency" :from="overview.from" :to="overview.to"
