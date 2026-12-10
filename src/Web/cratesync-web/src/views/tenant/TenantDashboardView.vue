@@ -63,20 +63,44 @@ const reportOptions = computed(() => {
       { value: 'deliveries', label: 'Incoming deliveries' },
       { value: 'warehouse-summary', label: 'Warehouse summary & actions' })
   }
-  if (money.value) options.push({ value: 'collections', label: 'Sales & collections summary' },
+  if (capabilities.value?.canViewCollections || availableCurrencies.value.length) options.push({ value: 'collections', label: 'Sales & collections summary' },
     { value: 'receivables', label: 'Receivables' })
   options.push({ value: 'orders', label: 'Order pipeline' }, { value: 'inventory', label: 'Inventory' })
   if (capabilities.value?.canViewOperations && !filter.value.warehouseId)
     options.push({ value: 'logistics', label: 'Operations & exceptions overview' })
   return options
 })
+const showBreakdown = ref(false)
+const relatedReports: Record<string, string[]> = {
+  trend: ['warehouse-sales', 'warehouse-collections', 'products', 'customers', 'payment-methods'],
+  'warehouse-sales': ['products', 'customers'],
+  'warehouse-collections': ['payment-methods'],
+  collections: ['trend', 'warehouse-collections', 'payment-methods'],
+  receivables: ['outstanding-invoices'],
+  inventory: ['stock-age', 'old-stock'],
+  'stock-age': ['old-stock'],
+  orders: ['deliveries'],
+  logistics: ['deliveries'],
+  deliveries: ['warehouse-summary'],
+  'warehouse-summary': ['deliveries', 'old-stock', 'outstanding-invoices'],
+}
 const breakdownOptions = computed(() => {
-  const options = reportOptions.value.filter(option => option.value !== primaryReport.value)
-  const preferred = ['logistics', 'outstanding-invoices', 'stock-age', 'receivables', 'inventory', 'orders']
-  return [...options].sort((a, b) => {
-    const index = (value: string) => preferred.includes(value) ? preferred.indexOf(value) : preferred.length
-    return index(a.value) - index(b.value)
-  })
+  const related = relatedReports[primaryReport.value] ?? []
+  return related.flatMap(value => reportOptions.value.filter(option => option.value === value))
+})
+function selectReport(value: string) {
+  if (primaryReport.value === value) return
+  primaryReport.value = value
+  breakdownReport.value = ''
+  showBreakdown.value = false
+}
+watch(breakdownOptions, options => {
+  if (!options.length) {
+    showBreakdown.value = false
+    breakdownReport.value = ''
+  } else if (!options.some(option => option.value === breakdownReport.value)) {
+    breakdownReport.value = options[0]?.value ?? ''
+  }
 })
 const operationReports = ['trend', 'warehouse-sales', 'warehouse-collections', 'products', 'customers', 'logistics']
 const warehouseReports = ['payment-methods', 'stock-age', 'outstanding-invoices', 'old-stock', 'deliveries', 'warehouse-summary']
@@ -187,6 +211,7 @@ watch(() => [tenant.value?.tenantId, auth.isAuthenticated], () => {
   currency.value = ''
   primaryReport.value = ''
   breakdownReport.value = ''
+  showBreakdown.value = false
   warehouseData.value = null
   warehouseError.value = ''
   filter.value = { from: '', to: '', warehouseId: '' }
@@ -240,11 +265,47 @@ onBeforeUnmount(() => {
         </template>
       </div>
       <div class="dashboard-reports">
-        <DashboardReportPanel v-for="panel in ['primary', 'breakdown']" :key="panel"
-          :label="panel === 'primary' ? 'Primary report' : 'Breakdown'"
-          :model-value="panel === 'primary' ? primaryReport : breakdownReport"
-          :options="panel === 'primary' ? reportOptions : breakdownOptions"
-          @update:model-value="value => panel === 'primary' ? primaryReport = value : breakdownReport = value">
+        <DashboardReportPanel label="Report" :model-value="primaryReport"
+          :options="reportOptions" @update:model-value="selectReport">
+          <template #default="{ report }">
+            <OperationsDashboard v-if="operationReports.includes(report) && operations && tenant && capabilities"
+              :report="report" :data="operations" :currency="currency" :from="overview.from" :to="overview.to"
+              :tenant-id="tenant.tenantId" :time-zone="capabilities.timeZone" />
+            <WarehouseDashboard v-else-if="warehouseReports.includes(report) && warehouseData && tenant && capabilities"
+              :report="report" :data="warehouseData" :currency="currency" :tenant-id="tenant.tenantId"
+              :time-zone="capabilities.timeZone" />
+            <DashboardWidget v-else-if="report === 'collections' && money" title="Sales and collections" description="Selected period; not a cash balance.">
+              <DashboardBarTable :rows="collections" :format="format" />
+            </DashboardWidget>
+            <DashboardWidget v-else-if="report === 'receivables' && money" title="Receivables" description="Current balances across all dates.">
+              <DashboardBarTable :rows="[
+                { label: 'Outstanding', value: money.outstanding },
+                { label: 'Overdue (part of outstanding)', value: money.overdue },
+                { label: 'Refund liability', value: money.refundLiability },
+              ]" :format="format" />
+            </DashboardWidget>
+            <DashboardWidget v-else-if="report === 'orders'" title="Order pipeline">
+              <DashboardBarTable :rows="orders" />
+            </DashboardWidget>
+            <DashboardWidget v-else-if="report === 'inventory'" title="Inventory" description="Current packages.">
+              <DashboardBarTable :rows="stock" />
+            </DashboardWidget>
+            <p v-else class="small text-body-secondary" role="status">
+              {{ busy ? 'Loading report…' : (operationReports.includes(report) ? operationsError : warehouseError) || 'No report data available.' }}
+            </p>
+          </template>
+        </DashboardReportPanel>
+        <div v-if="breakdownOptions.length" class="breakdown-actions">
+          <button type="button" class="btn btn-sm btn-outline-primary"
+            :aria-expanded="showBreakdown" aria-controls="dashboard-breakdown"
+            @click="showBreakdown = !showBreakdown">
+            {{ showBreakdown ? 'Hide breakdown' : 'View breakdown' }}
+          </button>
+          <small class="text-body-secondary">Explore related information for this report.</small>
+        </div>
+        <DashboardReportPanel v-if="showBreakdown && breakdownOptions.length"
+          id="dashboard-breakdown" label="Breakdown" v-model="breakdownReport"
+          :options="breakdownOptions">
           <template #default="{ report }">
             <OperationsDashboard v-if="operationReports.includes(report) && operations && tenant && capabilities"
               :report="report" :data="operations" :currency="currency" :from="overview.from" :to="overview.to"
@@ -295,7 +356,8 @@ onBeforeUnmount(() => {
 .dashboard-heading { flex: 1 1 12rem; }
 .dashboard-heading h1 { font-size: 1.1rem; margin: 0; }
 .dashboard-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: .5rem; }
-.dashboard-reports { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: .65rem; align-items: start; }
+.dashboard-reports { display: grid; grid-template-columns: minmax(0, 1fr); gap: .65rem; align-items: start; }
+.breakdown-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
 .currency-filter { flex: 0 0 auto; }
 @media (max-width: 991px) {
   .dashboard-reports { grid-template-columns: minmax(0, 1fr); }
