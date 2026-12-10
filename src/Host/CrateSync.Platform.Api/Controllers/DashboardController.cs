@@ -49,7 +49,6 @@ public sealed class DashboardController(
 
         // Non-financial warehouse members must not obtain collection data simply
         // by supplying another warehouse ID or a tenant-wide request.
-        var includeCollections = await CanViewCollectionsAsync(scope, cancellationToken);
         if (warehouseId.HasValue)
         {
             var warehouses = await readService.GetWarehousesAsync(scope, cancellationToken);
@@ -57,6 +56,7 @@ public sealed class DashboardController(
                 return Forbid();
             scope = scope.Restrict(warehouseId.Value);
         }
+        var includeCollections = await CanViewCollectionsAsync(scope, cancellationToken);
 
         var preferences = await settings.GetAsync(scope.TenantId, cancellationToken);
         var zone = ResolveZone(preferences?.TimeZone);
