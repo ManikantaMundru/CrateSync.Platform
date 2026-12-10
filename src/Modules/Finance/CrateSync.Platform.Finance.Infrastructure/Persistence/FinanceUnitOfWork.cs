@@ -14,6 +14,9 @@ internal sealed class FinanceUnitOfWork(
         var addedPayments = dbContext.ChangeTracker.Entries<CustomerPayment>()
             .Where(entry => entry.State == EntityState.Added)
             .Select(entry => entry.Property("CustomerInvoiceId").CurrentValue)
+            .Concat(dbContext.ChangeTracker.Entries<CustomerRefund>()
+                .Where(entry => entry.State == EntityState.Added)
+                .Select(entry => entry.Property("CustomerInvoiceId").CurrentValue))
             .ToHashSet();
 
         foreach (var invoice in dbContext.ChangeTracker.Entries<CustomerInvoice>())

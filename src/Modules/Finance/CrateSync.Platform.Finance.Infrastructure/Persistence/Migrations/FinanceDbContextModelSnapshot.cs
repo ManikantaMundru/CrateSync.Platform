@@ -23,6 +23,24 @@ namespace CrateSync.Platform.Finance.Infrastructure.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("CrateSync.Platform.Finance.Domain.Receivables.CustomerRefund", b =>
+                {
+                    b.Property<Guid>("Id").HasColumnType("uniqueidentifier");
+                    b.Property<Guid>("CustomerInvoiceId").HasColumnType("uniqueidentifier");
+                    b.Property<decimal>("Amount").HasPrecision(18, 2).HasColumnType("decimal(18,2)");
+                    b.Property<string>("Currency").IsRequired().HasMaxLength(3).HasColumnType("nvarchar(3)");
+                    b.Property<string>("Reference").IsRequired().HasMaxLength(100).HasColumnType("nvarchar(100)");
+                    b.Property<string>("Method").IsRequired().HasMaxLength(20).HasColumnType("nvarchar(20)");
+                    b.Property<string>("Notes").HasMaxLength(500).HasColumnType("nvarchar(500)");
+                    b.Property<Guid>("RecordedBy").HasColumnType("uniqueidentifier");
+                    b.Property<DateTimeOffset>("RefundedAtUtc").HasColumnType("datetimeoffset");
+                    b.Property<DateTimeOffset>("RecordedAtUtc").HasColumnType("datetimeoffset");
+                    b.HasKey("Id");
+                    b.HasIndex("CustomerInvoiceId", "Reference").IsUnique();
+                    b.HasIndex("RefundedAtUtc");
+                    b.ToTable("CustomerRefunds", "finance");
+                });
+
             modelBuilder.Entity("CrateSync.Platform.Finance.Domain.Receivables.CustomerCreditPolicy", b =>
                 {
                     b.Property<Guid>("TenantId").HasColumnType("uniqueidentifier");
@@ -513,8 +531,16 @@ namespace CrateSync.Platform.Finance.Infrastructure.Persistence.Migrations
                         .WithMany("CreditNotes").HasForeignKey("CustomerInvoiceId").OnDelete(DeleteBehavior.Cascade).IsRequired();
                 });
 
+            modelBuilder.Entity("CrateSync.Platform.Finance.Domain.Receivables.CustomerRefund", b =>
+                {
+                    b.HasOne("CrateSync.Platform.Finance.Domain.Receivables.CustomerInvoice", null)
+                        .WithMany("Refunds").HasForeignKey("CustomerInvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict).IsRequired();
+                });
+
             modelBuilder.Entity("CrateSync.Platform.Finance.Domain.Receivables.CustomerInvoice", b =>
                 {
+                    b.Navigation("Refunds");
                     b.Navigation("CreditNotes");
 
                     b.Navigation("Lines");

@@ -22,6 +22,7 @@ interface Invoice {
   creditedAmount: number
   netAmount: number
   refundLiability: number
+  amountRefunded: number
 }
 interface CreditNote {
   id: string
@@ -45,7 +46,19 @@ interface CreditLine {
   returnedQuantity: number
   creditedAmount: number
 }
+interface CustomerRefund {
+  id: string
+  amount: number
+  currency: string
+  reference: string
+  method: string
+  notes: string | null
+  recordedBy: string
+  refundedAtUtc: string
+  recordedAtUtc: string
+}
 interface Detail extends Invoice {
+  refunds: CustomerRefund[]
   creditNotes: CreditNote[]
   creditEligibleLines: CreditLine[]
   payments: CustomerPayment[]
@@ -71,6 +84,32 @@ const canRestock = computed(
     auth.me?.currentTenant?.accessMode === 'SuperAdmin' ||
     auth.me?.currentTenant?.roles.includes('TenantOwner')
 )
+const canRefund = computed(() =>
+  auth.me?.currentTenant?.accessMode === 'SuperAdmin' ||
+  auth.me?.currentTenant?.roles.includes('TenantOwner') ||
+  auth.me?.currentTenant?.roles.includes('Finance')
+)
+const refundOpen = ref(false)
+const refundInvoiceId = ref('')
+const refundAmount = ref<number | string>('')
+const refundMethod = ref('BankTransfer')
+const refundReference = ref('')
+const refundNotes = ref('')
+const refundDate = ref('')
+const refundValid = computed(() => {
+  const amount = Number(refundAmount.value)
+  return !!selected.value && selected.value.id === refundInvoiceId.value &&
+    canRefund.value && Number.isFinite(amount) && amount > 0 &&
+    amount <= selected.value.refundLiability &&
+    Math.abs(amount * 100 - Math.round(amount * 100)) < 0.000001 &&
+    !!refundReference.value.trim() && refundReference.value.trim().length <= 100 &&
+    refundNotes.value.length <= 500
+})
+watch(() => auth.me?.currentTenant?.tenantId, () => {
+  refundOpen.value = false
+  refundInvoiceId.value = ''
+}, { flush: 'sync' })
+
 const creditOpen = ref(false),
   creditLine = ref(''),
   creditQty = ref<number | string>(0),
@@ -124,7 +163,7 @@ const visible = computed(() =>
 const page = ref(1),
   pageSize = ref(10),
   mobileDetail = ref(false)
-const tabs = ['Overview', 'Invoice lines', 'Payment history', 'Credit notes'] as const
+const tabs = ['Overview', 'Invoice lines', 'Payment history', 'Credit notes', 'Refunds'] as const
 const detailTab = ref<(typeof tabs)[number]>('Overview')
 const pages = computed(() => Math.max(1, Math.ceil(visible.value.length / pageSize.value)))
 const paged = computed(() =>
@@ -175,6 +214,7 @@ const totals = computed(() =>
       total: items.reduce((a, i) => a + i.netAmount, 0),
       credited: items.reduce((a, i) => a + i.creditedAmount, 0),
       refund: items.reduce((a, i) => a + i.refundLiability, 0),
+      refunded: items.reduce((a, i) => a + i.amountRefunded, 0),
       paid: items.reduce((a, i) => a + i.amountPaid, 0),
       outstanding: items.reduce((a, i) => a + i.outstandingAmount, 0),
     }
@@ -266,6 +306,43 @@ async function paymentRecorded() {
     }
   })
 }
+function openRefund() {
+  if (!selected.value || !canRefund.value || selected.value.refundLiability <= 0) return
+  refundInvoiceId.value = selected.value.id
+  refundAmount.value = selected.value.refundLiability
+  refundMethod.value = 'BankTransfer'
+  refundReference.value = ''
+  refundNotes.value = ''
+  refundDate.value = ''
+  error.value = ''
+  refundOpen.value = true
+}
+async function recordRefund() {
+  if (!refundValid.value || busy.value) return
+  const id = refundInvoiceId.value
+  const tenantId = auth.me?.currentTenant?.tenantId
+  await run(async () => {
+    await apiFetch('/api/finance/customer-invoices/' + id + '/refunds', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        amount: Number(refundAmount.value),
+        reference: refundReference.value.trim(),
+        method: refundMethod.value,
+        notes: refundNotes.value.trim() || null,
+        refundedAtUtc: refundDate.value ? new Date(refundDate.value).toISOString() : null,
+      }),
+    })
+    if (tenantId !== auth.me?.currentTenant?.tenantId) return
+    refundOpen.value = false
+    await refresh()
+    if (selected.value?.id === id) {
+      await detail(id)
+      detailTab.value = 'Refunds'
+      mobileDetail.value = true
+    }
+  })
+}
 function clearFilters() {
   search.value = ''
   filter.value = ''
@@ -300,7 +377,10 @@ function clearFilters() {
         <small>Credits issued</small><strong>{{ money(t.credited, t.currency) }}</strong>
       </article>
       <article class="collection-card">
-        <small>Refund liability</small><strong>{{ money(t.refund, t.currency) }}</strong>
+        <small>Refunds outstanding</small><strong>{{ money(t.refund, t.currency) }}</strong>
+      </article>
+      <article class="collection-card">
+        <small>Refunds paid</small><strong>{{ money(t.refunded, t.currency) }}</strong>
       </article>
     </div>
     <div class="collection-workspace" :class="{ 'show-detail': mobileDetail }">
@@ -535,7 +615,7 @@ function clearFilters() {
           <section v-else-if="detailTab === 'Payment history'" class="collection-stack">
             <PaymentHistory :payments="selected.payments" :currency="selected.currency" />
           </section>
-          <section v-else class="collection-stack">
+          <section v-else-if="detailTab === 'Credit notes'" class="collection-stack">
             <h3>Credit notes</h3>
             <p v-if="!selected.creditNotes.length">No credit notes issued.</p>
             <div v-for="n in selected.creditNotes" :key="n.id" class="collection-card">
@@ -551,6 +631,22 @@ function clearFilters() {
               Refund liability is not a recorded cash refund.
             </p>
           </section>
+          <section v-else class="collection-stack">
+            <h3>Customer refunds</h3>
+            <div class="collection-card">
+              <small>Refunds paid</small>
+              <strong>{{ money(selected.amountRefunded, selected.currency) }}</strong>
+              <small>Remaining refund liability</small>
+              <strong>{{ money(selected.refundLiability, selected.currency) }}</strong>
+            </div>
+            <p v-if="!selected.refunds?.length">No refunds recorded.</p>
+            <div v-for="refund in selected.refunds" :key="refund.id" class="collection-card">
+              <strong>{{ money(refund.amount, refund.currency) }} · {{ refund.method }}</strong>
+              <span>{{ new Date(refund.refundedAtUtc).toLocaleString() }} · {{ refund.reference }}</span>
+              <small v-if="refund.notes">{{ refund.notes }}</small>
+              <small>Recorded by {{ refund.recordedBy }} · {{ new Date(refund.recordedAtUtc).toLocaleString() }}</small>
+            </div>
+          </section>
           <footer class="collection-footer">
             <div class="collection-row">
               <span>Outstanding balance</span
@@ -561,6 +657,13 @@ function clearFilters() {
               }}</strong>
             </div>
             <div class="collection-actions">
+              <CButton
+                v-if="canRefund && status(selected.status) !== 'Void' && selected.refundLiability > 0"
+                color="warning"
+                variant="outline"
+                :disabled="busy"
+                @click="openRefund"
+              >Record refund</CButton>
               <RecordPaymentModal
                 v-if="['Pending', 'Partial'].includes(status(selected.status)) && selected.outstandingAmount > 0"
                 :key="selected.id"
@@ -592,6 +695,40 @@ function clearFilters() {
         </div>
       </section>
     </div>
+    <CModal :visible="refundOpen" @close="!busy && (refundOpen = false)">
+      <CModalHeader><CModalTitle>Record completed customer refund</CModalTitle></CModalHeader>
+      <CModalBody class="collection-stack">
+        <p>Record only money already returned to the customer. This does not initiate a bank transfer or change stock.</p>
+        <p v-if="error" class="text-danger" role="alert">{{ error }}</p>
+        <label class="form-field">
+          <span>Amount ({{ selected?.currency }})</span>
+          <input v-model.number="refundAmount" type="number" min="0.01" step="0.01"
+            :max="selected?.refundLiability" :disabled="busy" class="form-control" />
+        </label>
+        <label class="form-field">
+          <span>Method</span>
+          <select v-model="refundMethod" :disabled="busy" class="form-select">
+            <option v-for="method in ['Cash', 'BankTransfer', 'UPI', 'Cheque', 'Other']" :key="method">{{ method }}</option>
+          </select>
+        </label>
+        <label class="form-field">
+          <span>Refund reference / receipt number</span>
+          <input v-model="refundReference" maxlength="100" :disabled="busy" class="form-control" />
+        </label>
+        <label class="form-field">
+          <span>Refund date and time (local, optional)</span>
+          <input v-model="refundDate" type="datetime-local" :disabled="busy" class="form-control" />
+        </label>
+        <label class="form-field">
+          <span>Notes</span>
+          <textarea v-model="refundNotes" maxlength="500" :disabled="busy" class="form-control" />
+        </label>
+      </CModalBody>
+      <CModalFooter>
+        <CButton color="secondary" variant="outline" :disabled="busy" @click="refundOpen = false">Cancel</CButton>
+        <CButton color="warning" :disabled="busy || !refundValid" @click="recordRefund">Record refund</CButton>
+      </CModalFooter>
+    </CModal>
     <CModal :visible="creditOpen" @close="!busy && (creditOpen = false)"
       ><CModalHeader><CModalTitle>Issue credit note</CModalTitle></CModalHeader
       ><CModalBody class="collection-stack"

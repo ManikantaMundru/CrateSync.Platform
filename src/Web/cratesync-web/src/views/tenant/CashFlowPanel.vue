@@ -158,7 +158,7 @@ onMounted(() => void load(1, true))
           ><select v-model="direction" class="form-select" :disabled="busy">
             <option value="">All movements</option>
             <option value="Receipt">Customer receipts</option>
-            <option value="Payment">Supplier payments</option>
+            <option value="Payment">Outgoing payments (including refunds)</option>
           </select></label
         >
         <label class="form-field"
@@ -201,7 +201,7 @@ onMounted(() => void load(1, true))
             ><small>{{ s.receiptCount }} receipts</small>
           </article>
           <article>
-            <small>Supplier payments</small><strong>{{ money(s.paid, s.currency) }}</strong
+            <small>Outgoing payments (including refunds)</small><strong>{{ money(s.paid, s.currency) }}</strong
             ><small>{{ s.paymentCount }} payments</small>
           </article>
           <article>

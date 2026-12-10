@@ -40,7 +40,9 @@ public sealed record ProfitabilitySale(
     decimal InvoiceCredits,
     decimal LineCredits,
     int RestockedQuantity,
-    decimal NetInvoiceTotal
+    decimal NetInvoiceTotal,
+    decimal AmountRefunded = 0,
+    decimal RefundedInPeriod = 0
 );
 public sealed record ProfitabilityLine(
     ProfitabilitySale Sale,
@@ -79,9 +81,11 @@ public static class ProfitabilityCalculator
                 || sale.InvoiceCredits < 0
                 || sale.NetInvoiceTotal < 0
                 || sale.AmountPaid > sale.InvoiceTotal
+                || sale.AmountRefunded < 0
+                || sale.AmountRefunded > sale.AmountPaid
                 || sale.NetInvoiceTotal != sale.InvoiceTotal - sale.InvoiceCredits)
             return "ReconciliationRequired";
-        if (sale.InvoiceStatus == 3 && sale.AmountPaid >= sale.NetInvoiceTotal && sale.FullyPaidAtUtc.HasValue)
+        if (sale.InvoiceStatus == 3 && sale.AmountPaid - sale.AmountRefunded >= sale.NetInvoiceTotal && sale.FullyPaidAtUtc.HasValue)
             return "Paid";
         if (sale.InvoiceStatus == 1 && sale.AmountPaid == 0)
             return "Pending";

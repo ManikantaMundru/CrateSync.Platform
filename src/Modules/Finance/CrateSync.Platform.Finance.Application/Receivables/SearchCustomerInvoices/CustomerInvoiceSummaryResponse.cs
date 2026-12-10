@@ -12,4 +12,4 @@ public sealed record CustomerInvoiceSummaryResponse(
     decimal TotalAmount,
     decimal AmountPaid,
     decimal OutstandingAmount,
-    DateTimeOffset InvoiceDateUtc, decimal CreditedAmount, decimal NetAmount, decimal RefundLiability);
+    DateTimeOffset InvoiceDateUtc, decimal CreditedAmount, decimal NetAmount, decimal RefundLiability, decimal AmountRefunded = 0);

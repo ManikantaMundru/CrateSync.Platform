@@ -50,6 +50,14 @@ internal sealed class CustomerInvoiceConfiguration
         builder.Ignore(x => x.CreditedAmount);
         builder.Ignore(x => x.NetAmount);
         builder.Ignore(x => x.RefundLiability);
+        builder.Ignore(x => x.AmountRefunded);
+        builder.Ignore(x => x.NetCollected);
+        builder.HasMany(x => x.Refunds)
+            .WithOne()
+            .HasForeignKey("CustomerInvoiceId")
+            .IsRequired()
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.Navigation(x => x.Refunds).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.HasMany(x => x.CreditNotes)
             .WithOne()
             .HasForeignKey("CustomerInvoiceId")

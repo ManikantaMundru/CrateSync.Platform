@@ -46,7 +46,7 @@ internal sealed class CreditNoteService(FinanceDbContext db, TimeProvider clock)
                 """, new { Resource = $"CrateSync:Credit:{tenantId:N}" }, sqlTx, cancellationToken: ct));
             if (locked < 0)
                 return Conflict("Credit note processing busy. Retry.");
-            var invoice = await db.CustomerInvoices.Include(x => x.Lines).Include(x => x.Payments).Include(x => x.CreditNotes)
+            var invoice = await db.CustomerInvoices.Include(x => x.Lines).Include(x => x.Payments).Include(x => x.CreditNotes).Include(x => x.Refunds)
                 .SingleOrDefaultAsync(x => x.Id == CustomerInvoiceId.From(command.InvoiceId) && x.TenantId == tenantId, ct);
             if (invoice is null)
                 return Result<Guid>.Failure(new Error(
@@ -201,6 +201,7 @@ internal sealed class CreditNoteService(FinanceDbContext db, TimeProvider clock)
                         NoteId = note.Id
                     }, sqlTx, cancellationToken: ct));
             }
+            db.Entry(invoice).Property(entity => entity.UpdatedAtUtc).IsModified = true;
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
             return Result<Guid>.Success(note.Id);

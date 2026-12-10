@@ -1,4 +1,5 @@
 using CrateSync.Platform.Finance.Application.Receivables.IssueCreditNote;
+using CrateSync.Platform.Finance.Application.Receivables.RecordCustomerRefund;
 using CrateSync.Platform.Finance.Application.Credit;
 using CrateSync.Platform.Finance.Application.CashFlow;
 using System.Security.Claims;
@@ -338,6 +339,30 @@ public sealed class FinanceController(
             : StatusCode(
                 StatusCodes.Status201Created,
                 result.Value);
+    }
+
+    public sealed record CustomerRefundRequest(decimal Amount, string Reference, string Method,
+        string? Notes, DateTimeOffset? RefundedAtUtc);
+
+    [HttpPost("customer-invoices/{id:guid}/refunds")]
+    public async Task<IActionResult> RecordCustomerRefund(
+        Guid id, CustomerRefundRequest request, CancellationToken cancellationToken)
+    {
+        if (!await accessService.HasPermissionAsync(TenantPermission.ManageFinance, cancellationToken))
+            return Forbid();
+
+        var denied = await EnsureCustomerInvoiceAdminAccessAsync(id, cancellationToken);
+        if (denied is not null)
+            return denied;
+
+        if (!Guid.TryParse(User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier),
+            out var actor) || actor == Guid.Empty)
+            return Forbid();
+
+        var result = await sender.Send(new RecordCustomerRefundCommand(id, request.Amount,
+            request.Reference, request.Method, request.Notes, request.RefundedAtUtc, actor), cancellationToken);
+
+        return result.IsFailure ? this.ToProblem(result.Error) : StatusCode(StatusCodes.Status201Created, result.Value);
     }
 
     [HttpPatch("customer-invoices/{id:guid}/void")]

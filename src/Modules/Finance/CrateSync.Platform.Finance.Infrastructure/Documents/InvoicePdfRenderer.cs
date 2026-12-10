@@ -99,6 +99,8 @@ internal sealed class InvoicePdfRenderer(IQuestPdfEngine engine) : IInvoicePdfRe
                         WriteTotal(totals, "Original invoice total", Money(invoice.Total), true);
                         WriteTotal(totals, "Credits issued", Money(invoice.Credits));
                         WriteTotal(totals, "Payments received", Money(invoice.Paid));
+                        if (invoice.AmountRefunded > 0)
+                            WriteTotal(totals, "Refunds paid", Money(invoice.AmountRefunded));
                         WriteTotal(totals, "Outstanding balance", Money(invoice.Outstanding), true);
                         if (invoice.RefundLiability > 0)
                             WriteTotal(totals, "Refund liability", Money(invoice.RefundLiability));
