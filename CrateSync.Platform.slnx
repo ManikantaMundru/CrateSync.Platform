@@ -23,6 +23,11 @@
     <Project Path="src/Modules/Catalog/CrateSync.Platform.Catalog.Domain/CrateSync.Platform.Catalog.Domain.csproj" />
     <Project Path="src/Modules/Catalog/CrateSync.Platform.Catalog.Infrastructure/CrateSync.Platform.Catalog.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Dashboard/">
+    <Project Path="src/Modules/Dashboard/CrateSync.Platform.Dashboard.Application/CrateSync.Platform.Dashboard.Application.csproj" />
+    <Project Path="src/Modules/Dashboard/CrateSync.Platform.Dashboard.Contracts/CrateSync.Platform.Dashboard.Contracts.csproj" />
+    <Project Path="src/Modules/Dashboard/CrateSync.Platform.Dashboard.Infrastructure/CrateSync.Platform.Dashboard.Infrastructure.csproj" />
+  </Folder>
   <Folder Name="/src/Modules/Finance/">
     <Project Path="src/Modules/Finance/CrateSync.Platform.Finance.Application/CrateSync.Platform.Finance.Application.csproj" />
     <Project Path="src/Modules/Finance/CrateSync.Platform.Finance.Contracts/CrateSync.Platform.Finance.Contracts.csproj" />

@@ -1,0 +1,14 @@
+using CrateSync.Platform.Dashboard.Application.Abstractions;
+using CrateSync.Platform.Dashboard.Infrastructure.Read;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace CrateSync.Platform.Dashboard.Infrastructure;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddDashboardInfrastructure(this IServiceCollection services)
+    {
+        services.AddScoped<IDashboardReadService, DashboardReadService>();
+        return services;
+    }
+}
