@@ -66,6 +66,9 @@ async function refresh(reset = false) {
   warehouseData.value = null
   warehouseError.value = ''
   if (!reset && filter.value.from && filter.value.to && filter.value.from > filter.value.to) {
+    generation++
+    request?.abort()
+    busy.value = false
     error.value = 'From date must not be after To date.'
     overview.value = null
     return
