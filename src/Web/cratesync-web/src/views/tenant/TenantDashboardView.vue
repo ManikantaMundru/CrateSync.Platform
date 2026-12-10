@@ -5,15 +5,18 @@ import DashboardMetricCard from '@/components/dashboard/DashboardMetricCard.vue'
 import DashboardWidget from '@/components/dashboard/DashboardWidget.vue'
 import DashboardBarTable from '@/components/dashboard/DashboardBarTable.vue'
 import DashboardFilters from '@/components/dashboard/DashboardFilters.vue'
+import OperationsDashboard from '@/components/dashboard/OperationsDashboard.vue'
 import {
-  getDashboardCapabilities, getDashboardOverview, formatDashboardMoney,
-  type DashboardCapabilities, type DashboardFilter, type DashboardOverview,
+  getDashboardCapabilities, getDashboardOverview, getDashboardOperations, formatDashboardMoney,
+  type DashboardCapabilities, type DashboardFilter, type DashboardOverview, type DashboardOperations,
 } from '@/services/dashboard'
 
 const auth = useAuthStore()
 const tenant = computed(() => auth.me?.currentTenant ?? null)
 const capabilities = ref<DashboardCapabilities | null>(null)
 const overview = ref<DashboardOverview | null>(null)
+const operations = ref<DashboardOperations | null>(null)
+const operationsError = ref('')
 const filter = ref<DashboardFilter>({ from: '', to: '', warehouseId: '' })
 const currency = ref('')
 const busy = ref(false)
@@ -50,6 +53,8 @@ const collections = computed(() => money.value ? [
 
 async function refresh(reset = false) {
   if (!tenant.value || !auth.isAuthenticated) return
+  operations.value = null
+  operationsError.value = ''
   if (!reset && filter.value.from && filter.value.to && filter.value.from > filter.value.to) {
     error.value = 'From date must not be after To date.'
     overview.value = null
@@ -80,6 +85,15 @@ async function refresh(reset = false) {
     if (!currencies.includes(currency.value))
       currency.value = access.baseCurrency && currencies.includes(access.baseCurrency)
         ? access.baseCurrency : currencies[0] ?? ''
+    if (access.canViewOperations) {
+      try {
+        const analytics = await getDashboardOperations(filter.value, controller.signal)
+        if (isCurrent()) operations.value = analytics
+      } catch (exception) {
+        if (isCurrent() && !controller.signal.aborted)
+          operationsError.value = exception instanceof Error ? exception.message : 'Unable to load operational performance.'
+      }
+    }
   } catch (exception) {
     if (!isCurrent() || controller.signal.aborted) return
     overview.value = null
@@ -102,6 +116,8 @@ watch(() => [tenant.value?.tenantId, auth.isAuthenticated], () => {
   request?.abort()
   capabilities.value = null
   overview.value = null
+  operations.value = null
+  operationsError.value = ''
   currency.value = ''
   filter.value = { from: '', to: '', warehouseId: '' }
   busy.value = false
@@ -211,6 +227,10 @@ onBeforeUnmount(() => {
         {{ overview.orders.missingInvoices }} fulfilled order(s) in this period are awaiting invoice registration.
         Refresh later or contact Finance if they remain outstanding.
       </div>
+      <div v-if="operationsError" class="alert alert-warning" role="alert">{{ operationsError }}</div>
+      <OperationsDashboard v-if="operations && capabilities?.canViewOperations && tenant"
+        :data="operations" :currency="currency" :from="overview.from" :to="overview.to"
+        :tenant-id="tenant.tenantId" :time-zone="capabilities.timeZone" />
     </template>
   </section>
 </template>

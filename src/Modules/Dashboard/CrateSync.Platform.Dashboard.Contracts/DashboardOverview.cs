@@ -3,7 +3,7 @@ namespace CrateSync.Platform.Dashboard.Contracts;
 public sealed record DashboardWarehouse(Guid Id, string Name);
 public sealed record DashboardCapabilities(
     bool TenantWide, bool CanViewCollections, bool CanViewFinancialPerformance,
-    IReadOnlyList<DashboardWarehouse> Warehouses, string TimeZone, string? BaseCurrency);
+    IReadOnlyList<DashboardWarehouse> Warehouses, string TimeZone, string? BaseCurrency, bool CanViewOperations = false);
 
 public sealed record DashboardOrderCounts(long Fulfilled, long AwaitingDispatch, long Dispatched, long MissingInvoices);
 public sealed record DashboardStock(long OnHand, long Reserved, long Available);

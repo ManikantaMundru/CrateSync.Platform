@@ -1,0 +1,9 @@
+# Tenant operational dashboard
+
+PR 99 adds GET /api/dashboard/operations using the same inclusive tenant-local date range and warehouse scope as the dashboard overview. Access requires tenant-wide access, ManageOperations and ViewCustomerInvoices. This permits TenantAdmin, TenantOwner and SuperAdmin; Finance-only users, viewers and warehouse-only users retain the existing overview. The endpoint exposes no landed cost or profit margin.
+
+Sales trends use fulfilled-order line values before credit notes. Cash trends use received payments less completed refunds by transaction day and original sale warehouse. Each currency is independent. Product and customer rankings select the top ten by gross sales within each currency; the UI can sort the returned set by packages or orders. Customers with collections only are omitted from the sales ranking. Warehouse summaries include cash-only activity. Missing dates in the daily trend are filled with zero on the frontend.
+
+Shipment statuses, expected arrivals and discrepancy counts are current tenant-wide snapshots, deliberately hidden when a warehouse is selected because split shipment assignment is not yet represented in these projections. Status values reflect the actual ShipmentStatus enum. Expected arrivals list the first ten shipped shipments, including overdue arrivals; discrepancy count is lifetime current status, not an event count within the selected sales period.
+
+SQL uses temporary tables and OPENJSON for tenant-local daily UTC boundaries (SQL Server compatibility level 130+). No permanent tables or migrations, chart-library dependencies, or SignalR. The existing 60-second visible-page refresh is reused; operational-query failures do not discard the foundation overview. The foundation and operations results are separate reads, not a single transactional snapshot. Query plans, build, frontend type checking, and SQL integration require local verification.

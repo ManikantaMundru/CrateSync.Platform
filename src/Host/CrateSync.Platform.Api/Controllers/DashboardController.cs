@@ -2,6 +2,7 @@ using CrateSync.Platform.Api.Authorization;
 using CrateSync.Platform.BuildingBlocks.Application;
 using CrateSync.Platform.Dashboard.Application.Abstractions;
 using CrateSync.Platform.Dashboard.Application.Overview.GetOverview;
+using CrateSync.Platform.Dashboard.Application.Operations.GetOperations;
 using CrateSync.Platform.Dashboard.Contracts;
 using CrateSync.Platform.Identity.Domain.Authorization;
 using CrateSync.Platform.Tenancy.Contracts;
@@ -36,7 +37,7 @@ public sealed class DashboardController(
         var canViewFinance = await accessService.HasPermissionAsync(TenantPermission.ViewMargins, cancellationToken);
         Response.Headers.CacheControl = "no-store";
         return Ok(new DashboardCapabilities(scope.TenantWide, canCollect, canViewFinance,
-            warehouses, zone.Id, preferences?.BaseCurrency));
+            warehouses, zone.Id, preferences?.BaseCurrency, await CanViewOperationsAsync(scope, cancellationToken)));
     }
 
     [HttpGet("overview")]
@@ -74,6 +75,40 @@ public sealed class DashboardController(
         return Ok(await sender.Send(new GetDashboardOverviewQuery(scope, includeCollections,
             start, end, fromUtc, toUtc, now), cancellationToken));
     }
+
+    [HttpGet("operations")]
+    public async Task<IActionResult> Operations(DateOnly? from, DateOnly? to, Guid? warehouseId,
+        CancellationToken cancellationToken)
+    {
+        var scope = await GetScopeAsync(cancellationToken);
+        if (scope is null || !await CanViewOperationsAsync(scope, cancellationToken))
+            return Forbid();
+
+        if (warehouseId.HasValue)
+        {
+            var warehouses = await readService.GetWarehousesAsync(scope, cancellationToken);
+            if (!warehouses.Any(warehouse => warehouse.Id == warehouseId.Value))
+                return Forbid();
+            scope = scope.Restrict(warehouseId.Value);
+        }
+
+        var preferences = await settings.GetAsync(scope.TenantId, cancellationToken);
+        var zone = ResolveZone(preferences?.TimeZone);
+        var now = clock.GetUtcNow();
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
+        var end = to ?? today;
+        var start = from ?? new DateOnly(end.Year, end.Month, 1);
+        if (start.Year < 2000 || end > today || end < start || end.DayNumber - start.DayNumber > 365)
+            return BadRequest(new { title = "Choose a valid date range of at most 366 days ending today or earlier." });
+
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await sender.Send(new GetDashboardOperationsQuery(scope, start, end, zone, now,
+            IncludeTenantLogistics: !warehouseId.HasValue), cancellationToken));
+    }
+
+    private async Task<bool> CanViewOperationsAsync(DashboardScope scope, CancellationToken cancellationToken) =>
+        scope.TenantWide && await accessService.HasPermissionAsync(TenantPermission.ManageOperations, cancellationToken)
+            && await accessService.HasPermissionAsync(TenantPermission.ViewCustomerInvoices, cancellationToken);
 
     private async Task<DashboardScope?> GetScopeAsync(CancellationToken cancellationToken)
     {
