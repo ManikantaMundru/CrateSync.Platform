@@ -4,11 +4,13 @@ import { useAuthStore } from '@/stores/auth'
 import DashboardMetricCard from '@/components/dashboard/DashboardMetricCard.vue'
 import DashboardWidget from '@/components/dashboard/DashboardWidget.vue'
 import DashboardBarTable from '@/components/dashboard/DashboardBarTable.vue'
+import DashboardReportPanel from '@/components/dashboard/DashboardReportPanel.vue'
 import DashboardFilters from '@/components/dashboard/DashboardFilters.vue'
 import OperationsDashboard from '@/components/dashboard/OperationsDashboard.vue'
+import WarehouseDashboard from '@/components/dashboard/WarehouseDashboard.vue'
 import {
-  getDashboardCapabilities, getDashboardOverview, getDashboardOperations, formatDashboardMoney,
-  type DashboardCapabilities, type DashboardFilter, type DashboardOverview, type DashboardOperations,
+  getDashboardCapabilities, getDashboardOverview, getDashboardOperations, getWarehouseDashboard, formatDashboardMoney,
+  type DashboardCapabilities, type DashboardFilter, type DashboardOverview, type DashboardOperations, type WarehouseDashboardData,
 } from '@/services/dashboard'
 
 const auth = useAuthStore()
@@ -17,8 +19,12 @@ const capabilities = ref<DashboardCapabilities | null>(null)
 const overview = ref<DashboardOverview | null>(null)
 const operations = ref<DashboardOperations | null>(null)
 const operationsError = ref('')
+const warehouseData = ref<WarehouseDashboardData | null>(null)
+const warehouseError = ref('')
 const filter = ref<DashboardFilter>({ from: '', to: '', warehouseId: '' })
 const currency = ref('')
+const primaryReport = ref('')
+const breakdownReport = ref('')
 const busy = ref(false)
 const error = ref('')
 let request: AbortController | null = null
@@ -32,6 +38,48 @@ const title = computed(() => {
   if (tenant.value?.roles.includes('TenantAdmin')) return 'Operations overview'
   return 'Warehouse overview'
 })
+const availableCurrencies = computed(() => [...new Set([
+  ...(overview.value?.currencies.map(row => row.currency) ?? []),
+  ...(warehouseData.value?.paymentMethods.map(row => row.currency) ?? []),
+  ...(warehouseData.value?.outstandingInvoices.map(row => row.currency) ?? []),
+])].sort())
+const reportOptions = computed(() => {
+  const options = []
+  if (capabilities.value?.canViewOperations) {
+    options.push({ value: 'trend', label: 'Sales & collections trend' },
+      { value: 'warehouse-sales', label: 'Sales by warehouse' },
+      { value: 'warehouse-collections', label: 'Collections by warehouse' },
+      { value: 'products', label: 'Top-selling products' },
+      { value: 'customers', label: 'Top customers' })
+  }
+  const administered = capabilities.value?.administeredWarehouseIds ?? []
+  const showWarehouse = administered.length > 0 &&
+    (filter.value.warehouseId ? administered.includes(filter.value.warehouseId) : !capabilities.value?.tenantWide)
+  if (showWarehouse) {
+    options.push({ value: 'payment-methods', label: 'Payment methods' },
+      { value: 'stock-age', label: 'Stock ageing' },
+      { value: 'outstanding-invoices', label: 'Outstanding customer invoices' },
+      { value: 'old-stock', label: 'Stock requiring attention' },
+      { value: 'deliveries', label: 'Incoming deliveries' },
+      { value: 'warehouse-summary', label: 'Warehouse summary & actions' })
+  }
+  if (money.value) options.push({ value: 'collections', label: 'Sales & collections summary' },
+    { value: 'receivables', label: 'Receivables' })
+  options.push({ value: 'orders', label: 'Order pipeline' }, { value: 'inventory', label: 'Inventory' })
+  if (capabilities.value?.canViewOperations && !filter.value.warehouseId)
+    options.push({ value: 'logistics', label: 'Operations & exceptions overview' })
+  return options
+})
+const breakdownOptions = computed(() => {
+  const options = reportOptions.value.filter(option => option.value !== primaryReport.value)
+  const preferred = ['logistics', 'outstanding-invoices', 'stock-age', 'receivables', 'inventory', 'orders']
+  return [...options].sort((a, b) => {
+    const index = (value: string) => preferred.includes(value) ? preferred.indexOf(value) : preferred.length
+    return index(a.value) - index(b.value)
+  })
+})
+const operationReports = ['trend', 'warehouse-sales', 'warehouse-collections', 'products', 'customers', 'logistics']
+const warehouseReports = ['payment-methods', 'stock-age', 'outstanding-invoices', 'old-stock', 'deliveries', 'warehouse-summary']
 const money = computed(() => overview.value?.currencies.find(row => row.currency === currency.value))
 const format = (amount: number) => formatDashboardMoney(amount, currency.value)
 const orders = computed(() => overview.value ? [
@@ -55,7 +103,12 @@ async function refresh(reset = false) {
   if (!tenant.value || !auth.isAuthenticated) return
   operations.value = null
   operationsError.value = ''
+  warehouseData.value = null
+  warehouseError.value = ''
   if (!reset && filter.value.from && filter.value.to && filter.value.from > filter.value.to) {
+    generation++
+    request?.abort()
+    busy.value = false
     error.value = 'From date must not be after To date.'
     overview.value = null
     return
@@ -85,7 +138,20 @@ async function refresh(reset = false) {
     if (!currencies.includes(currency.value))
       currency.value = access.baseCurrency && currencies.includes(access.baseCurrency)
         ? access.baseCurrency : currencies[0] ?? ''
-    if (access.canViewOperations) {
+    const administered = access.administeredWarehouseIds ?? []
+    if (administered.length && (filter.value.warehouseId ? administered.includes(filter.value.warehouseId) : !access.tenantWide)) {
+      try {
+        const data = await getWarehouseDashboard(filter.value, controller.signal)
+        if (isCurrent()) {
+          warehouseData.value = data
+          if (!currency.value) currency.value = data.paymentMethods[0]?.currency ?? data.outstandingInvoices[0]?.currency ?? ''
+        }
+      } catch (exception) {
+        if (isCurrent() && !controller.signal.aborted)
+          warehouseError.value = exception instanceof Error ? exception.message : 'Unable to load warehouse operations.'
+      }
+    }
+    if (access.canViewOperations && isCurrent()) {
       try {
         const analytics = await getDashboardOperations(filter.value, controller.signal)
         if (isCurrent()) operations.value = analytics
@@ -119,6 +185,10 @@ watch(() => [tenant.value?.tenantId, auth.isAuthenticated], () => {
   operations.value = null
   operationsError.value = ''
   currency.value = ''
+  primaryReport.value = ''
+  breakdownReport.value = ''
+  warehouseData.value = null
+  warehouseError.value = ''
   filter.value = { from: '', to: '', warehouseId: '' }
   busy.value = false
   error.value = ''
@@ -137,100 +207,100 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="page-stack">
-    <div class="page-heading">
-      <div>
-        <p class="eyebrow">{{ tenant?.name ?? 'Organisation workspace' }}</p>
+  <section class="dashboard-workspace">
+    <header class="dashboard-toolbar">
+      <div class="dashboard-heading">
         <h1>{{ title }}</h1>
-        <p>Sales, collections and inventory within your authorized scope.</p>
+        <span class="small text-body-secondary">{{ tenant?.name ?? 'Organisation workspace' }}</span>
       </div>
-      <small v-if="overview" class="text-body-secondary">
-        Updated {{ new Date(overview.asOfUtc).toLocaleTimeString() }} · Refreshes every minute
-      </small>
-    </div>
-
-    <DashboardFilters v-if="capabilities" :filter="filter" :capabilities="capabilities"
-      :busy="busy" @apply="apply" @refresh="refresh()" />
-    <small v-if="capabilities" class="text-body-secondary">
-      Reporting timezone: {{ capabilities.timeZone }}. Stock and receivables are current balances, not historical snapshots.
-    </small>
-    <div v-if="error" class="alert alert-danger" role="alert">{{ error }}
+      <DashboardFilters v-if="capabilities" :filter="filter" :capabilities="capabilities"
+        :busy="busy" @apply="apply" @refresh="refresh()" />
+      <label v-if="availableCurrencies.length" class="currency-filter">
+        <span class="visually-hidden">Reporting currency</span>
+        <select v-model="currency" class="form-select form-select-sm">
+          <option v-for="code in availableCurrencies" :key="code" :value="code">{{ code }}</option>
+        </select>
+      </label>
+    </header>
+    <div v-if="error" class="alert alert-danger mb-0" role="alert">{{ error }}
       <button class="btn btn-sm btn-outline-danger ms-2" @click="refresh()">Retry</button>
     </div>
-    <p v-if="busy && !overview" role="status">Loading dashboard…</p>
-
+    <p v-if="busy && !overview" class="small mb-0" role="status">Loading dashboard…</p>
     <template v-if="overview">
-      <div class="row g-3">
-        <div class="col-6 col-xl-3">
-          <DashboardMetricCard label="Fulfilled orders" :value="overview.orders.fulfilled" description="Selected period" />
-        </div>
-        <div class="col-6 col-xl-3">
-          <DashboardMetricCard label="Awaiting dispatch" :value="overview.orders.awaitingDispatch" description="Current" />
-        </div>
-        <div class="col-6 col-xl-3">
-          <DashboardMetricCard label="Available stock" :value="overview.stock.available.toLocaleString()" description="Packages · current" />
-        </div>
-        <div class="col-6 col-xl-3">
-          <DashboardMetricCard label="Awaiting invoice" :value="overview.orders.missingInvoices" description="Fulfilled in selected period" />
-        </div>
-      </div>
-
-      <div v-if="capabilities?.canViewCollections && overview.currencies.length" class="d-flex align-items-center gap-2 flex-wrap">
-        <label for="dashboard-currency" class="form-label mb-0">Reporting currency</label>
-        <select id="dashboard-currency" v-model="currency" class="form-select w-auto">
-          <option v-for="row in overview.currencies" :key="row.currency" :value="row.currency">{{ row.currency }}</option>
-        </select>
-      </div>
-      <div v-if="money" class="row g-3">
-        <div class="col-6 col-xl-3">
-          <DashboardMetricCard label="Gross fulfilled sales" :value="format(money.grossSales)" description="Before credit notes · period" />
-        </div>
-        <div class="col-6 col-xl-3">
-          <DashboardMetricCard label="Net collections" :value="format(money.netCollections)" description="Receipts less refunds · period" />
-        </div>
-        <div class="col-6 col-xl-3">
+      <div class="dashboard-kpis">
+        <DashboardMetricCard label="Fulfilled orders" :value="overview.orders.fulfilled" description="Selected period" />
+        <DashboardMetricCard label="Awaiting dispatch" :value="overview.orders.awaitingDispatch" description="Current" />
+        <DashboardMetricCard label="Available stock" :value="overview.stock.available.toLocaleString()" description="Packages · current" />
+        <DashboardMetricCard label="Awaiting invoice" :value="overview.orders.missingInvoices" description="Selected period" />
+        <template v-if="money">
+          <DashboardMetricCard label="Gross fulfilled sales" :value="format(money.grossSales)" description="Before credits · period" />
+          <DashboardMetricCard label="Net collections" :value="format(money.netCollections)" description="Receipts less refunds" />
           <DashboardMetricCard label="Outstanding" :value="format(money.outstanding)" description="Current balance" />
-        </div>
-        <div class="col-6 col-xl-3">
           <DashboardMetricCard label="Overdue" :value="format(money.overdue)" description="Current past-due balance" />
-        </div>
+        </template>
       </div>
-      <p v-else-if="capabilities?.canViewCollections" class="text-body-secondary">No monetary activity in this scope.</p>
-
-      <div class="row g-3">
-        <div v-if="money" class="col-12 col-xl-6">
-          <DashboardWidget title="Sales and collections" description="Selected reporting period; not a cash balance.">
-            <DashboardBarTable :rows="collections" :format="format" />
-          </DashboardWidget>
-        </div>
-        <div v-if="money" class="col-12 col-xl-6">
-          <DashboardWidget title="Receivables" description="Current balances across all dates.">
-            <DashboardBarTable :rows="[
-              { label: 'Outstanding', value: money.outstanding },
-              { label: 'Overdue (part of outstanding)', value: money.overdue },
-              { label: 'Refund liability', value: money.refundLiability },
-            ]" :format="format" />
-          </DashboardWidget>
-        </div>
-        <div class="col-12 col-xl-6">
-          <DashboardWidget title="Order pipeline" description="Current dispatch queue and period fulfilments.">
-            <DashboardBarTable :rows="orders" />
-          </DashboardWidget>
-        </div>
-        <div class="col-12 col-xl-6">
-          <DashboardWidget title="Inventory" description="Current quantities; available and reserved are parts of on-hand stock.">
-            <DashboardBarTable :rows="stock" />
-          </DashboardWidget>
-        </div>
+      <div class="dashboard-reports">
+        <DashboardReportPanel v-for="panel in ['primary', 'breakdown']" :key="panel"
+          :label="panel === 'primary' ? 'Primary report' : 'Breakdown'"
+          :model-value="panel === 'primary' ? primaryReport : breakdownReport"
+          :options="panel === 'primary' ? reportOptions : breakdownOptions"
+          @update:model-value="value => panel === 'primary' ? primaryReport = value : breakdownReport = value">
+          <template #default="{ report }">
+            <OperationsDashboard v-if="operationReports.includes(report) && operations && tenant && capabilities"
+              :report="report" :data="operations" :currency="currency" :from="overview.from" :to="overview.to"
+              :tenant-id="tenant.tenantId" :time-zone="capabilities.timeZone" />
+            <WarehouseDashboard v-else-if="warehouseReports.includes(report) && warehouseData && tenant && capabilities"
+              :report="report" :data="warehouseData" :currency="currency" :tenant-id="tenant.tenantId"
+              :time-zone="capabilities.timeZone" />
+            <DashboardWidget v-else-if="report === 'collections' && money" title="Sales and collections" description="Selected period; not a cash balance.">
+              <DashboardBarTable :rows="collections" :format="format" />
+            </DashboardWidget>
+            <DashboardWidget v-else-if="report === 'receivables' && money" title="Receivables" description="Current balances across all dates.">
+              <DashboardBarTable :rows="[
+                { label: 'Outstanding', value: money.outstanding },
+                { label: 'Overdue (part of outstanding)', value: money.overdue },
+                { label: 'Refund liability', value: money.refundLiability },
+              ]" :format="format" />
+            </DashboardWidget>
+            <DashboardWidget v-else-if="report === 'orders'" title="Order pipeline">
+              <DashboardBarTable :rows="orders" />
+            </DashboardWidget>
+            <DashboardWidget v-else-if="report === 'inventory'" title="Inventory" description="Current packages.">
+              <DashboardBarTable :rows="stock" />
+            </DashboardWidget>
+            <p v-else class="small text-body-secondary" role="status">
+              {{ busy ? 'Loading report…' : (operationReports.includes(report) ? operationsError : warehouseError) || 'No report data available.' }}
+            </p>
+          </template>
+        </DashboardReportPanel>
       </div>
-      <div v-if="overview.orders.missingInvoices > 0" class="alert alert-warning">
-        {{ overview.orders.missingInvoices }} fulfilled order(s) in this period are awaiting invoice registration.
-        Refresh later or contact Finance if they remain outstanding.
+      <small class="text-body-secondary">
+        Updated {{ new Date(overview.asOfUtc).toLocaleTimeString() }} · Refreshes every minute ·
+        {{ capabilities?.timeZone }} · Stock and receivables are current balances.
+      </small>
+      <div v-if="overview.orders.missingInvoices > 0" class="alert alert-warning mb-0 py-2 small">
+        {{ overview.orders.missingInvoices }} fulfilled order(s) awaiting invoice registration.
       </div>
-      <div v-if="operationsError" class="alert alert-warning" role="alert">{{ operationsError }}</div>
-      <OperationsDashboard v-if="operations && capabilities?.canViewOperations && tenant"
-        :data="operations" :currency="currency" :from="overview.from" :to="overview.to"
-        :tenant-id="tenant.tenantId" :time-zone="capabilities.timeZone" />
     </template>
   </section>
 </template>
+
+<style scoped>
+.dashboard-workspace { display: grid; gap: .65rem; min-width: 0; }
+.dashboard-toolbar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .55rem;
+  border: 1px solid var(--cui-border-color); border-radius: .75rem;
+  background: var(--cui-body-bg); padding: .65rem .8rem;
+}
+.dashboard-heading { flex: 1 1 12rem; }
+.dashboard-heading h1 { font-size: 1.1rem; margin: 0; }
+.dashboard-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: .5rem; }
+.dashboard-reports { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: .65rem; align-items: start; }
+.currency-filter { flex: 0 0 auto; }
+@media (max-width: 991px) {
+  .dashboard-reports { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+  .dashboard-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+</style>

@@ -1,6 +1,7 @@
 import { apiFetch } from '@/services/api'
 
 export interface DashboardCapabilities {
+  administeredWarehouseIds: string[] | null
   canViewOperations: boolean
   tenantWide: boolean
   canViewCollections: boolean
@@ -106,4 +107,32 @@ export function getDashboardOperations(filter: DashboardFilter, signal: AbortSig
   if (filter.to) query.set('to', filter.to)
   if (filter.warehouseId) query.set('warehouseId', filter.warehouseId)
   return apiFetch<DashboardOperations>('/api/dashboard/operations?' + query, { signal })
+}
+
+export interface WarehouseDashboardData {
+  asOfUtc: string
+  paymentMethods: { currency: string; method: string; amount: number; count: number }[]
+  stockAge: { bucket: string; packages: number }[]
+  ageingBatches: {
+    id: string; warehouseId: string; warehouseName: string; productName: string;
+    varietyName: string; originCountry: string; batchCode: string | null;
+    available: number; originalReceivedAtUtc: string | null
+  }[]
+  outstandingInvoices: {
+    invoiceId: string; salesOrderId: string; invoiceNumber: string; customerName: string;
+    currency: string; outstanding: number; dueAtUtc: string | null
+  }[]
+  deliveryCounts: { status: number; count: number }[]
+  deliveries: {
+    id: string; shipmentId: string; warehouseName: string; trackingNumber: string;
+    containerNumber: string | null; status: number; allocatedPackages: number
+  }[]
+}
+
+export function getWarehouseDashboard(filter: DashboardFilter, signal: AbortSignal) {
+  const query = new URLSearchParams()
+  if (filter.from) query.set('from', filter.from)
+  if (filter.to) query.set('to', filter.to)
+  if (filter.warehouseId) query.set('warehouseId', filter.warehouseId)
+  return apiFetch<WarehouseDashboardData>('/api/dashboard/warehouse-operations?' + query, { signal })
 }
