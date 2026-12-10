@@ -1,6 +1,7 @@
 import { apiFetch } from '@/services/api'
 
 export interface DashboardCapabilities {
+  canViewOperations: boolean
   tenantWide: boolean
   canViewCollections: boolean
   canViewFinancialPerformance: boolean
@@ -60,4 +61,49 @@ export function formatDashboardMoney(value: number, currency: string) {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(value)
+}
+
+export interface DashboardTrendPoint {
+  day: string
+  currency: string
+  grossSales: number
+  netCollections: number
+}
+
+export interface DashboardPerformanceRow {
+  id: string
+  name: string
+  currency: string
+  grossSales: number
+  netCollections: number
+  packages: number
+  orders: number
+}
+
+export interface DashboardOperations {
+  asOfUtc: string
+  trend: DashboardTrendPoint[]
+  warehouses: DashboardPerformanceRow[]
+  products: DashboardPerformanceRow[]
+  customers: DashboardPerformanceRow[]
+  shipments: { status: number; count: number }[]
+  arrivals: {
+    id: string
+    trackingNumber: string
+    containerNumber: string | null
+    originCountry: string
+    expectedArrivalAtUtc: string
+    overdue: boolean
+  }[]
+  overdueArrivals: number
+  shipmentsWithDiscrepancies: number
+  includesTenantLogistics: boolean
+}
+
+export function getDashboardOperations(filter: DashboardFilter, signal: AbortSignal) {
+  const query = new URLSearchParams()
+  if (filter.from) query.set('from', filter.from)
+  if (filter.to) query.set('to', filter.to)
+  if (filter.warehouseId) query.set('warehouseId', filter.warehouseId)
+  return apiFetch<DashboardOperations>('/api/dashboard/operations?' + query, { signal })
 }
