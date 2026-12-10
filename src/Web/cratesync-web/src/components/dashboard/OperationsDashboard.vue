@@ -13,6 +13,7 @@ const props = defineProps<{
   to: string
   tenantId: string
   timeZone: string
+  report: string
 }>()
 const ranking = ref<'grossSales' | 'packages' | 'orders'>('grossSales')
 const currencyRows = (rows: DashboardPerformanceRow[]) =>
@@ -53,55 +54,54 @@ function date(value: string) {
 </script>
 
 <template>
-  <section class="d-flex flex-column gap-3">
-    <h2 class="h4 mb-0">Operational performance</h2>
-    <div v-if="currency" class="row g-3">
-      <div class="col-12">
+  <section class="d-flex flex-column gap-2">
+    <div v-if="currency && report !== 'logistics'" class="row g-2">
+      <div v-if="report === 'trend'" class="col-12">
         <DashboardWidget title="Sales and collections trend" description="Daily fulfilled sales before credits and net cash collections by transaction date.">
           <DashboardTrend :rows="trend" :format="format" />
         </DashboardWidget>
       </div>
-      <div class="col-12 col-xl-6">
+      <div v-if="report === 'warehouse-sales'" class="col-12">
         <DashboardWidget title="Sales by warehouse" description="Gross sales in the selected currency and period.">
           <DashboardBarTable :rows="currencyRows(data.warehouses).map(row => ({ label: row.name + ' · ' + row.id.slice(0, 8), value: row.grossSales }))" :format="format" />
         </DashboardWidget>
       </div>
-      <div class="col-12 col-xl-6">
+      <div v-if="report === 'warehouse-collections'" class="col-12">
         <DashboardWidget title="Collections by warehouse" description="Receipts less completed refunds, attributed to original sale warehouse.">
           <DashboardBarTable :rows="currencyRows(data.warehouses).map(row => ({ label: row.name + ' · ' + row.id.slice(0, 8), value: row.netCollections }))" :format="format" />
         </DashboardWidget>
       </div>
-      <div class="col-12">
-        <label for="operations-ranking" class="form-label">Rank top-ten sales results by</label>
-        <select id="operations-ranking" v-model="ranking" class="form-select w-auto">
+      <div v-if="report === 'products' || report === 'customers'" class="col-12">
+        <label :for="'operations-ranking-' + report" class="form-label">Rank top-ten sales results by</label>
+        <select  :id="'operations-ranking-' + report" v-model="ranking" class="form-select w-auto">
           <option value="grossSales">Gross sales</option>
           <option value="packages">Packages sold</option>
           <option value="orders">Orders</option>
         </select>
         <small class="text-body-secondary">Top ten are selected by gross sales before changing display metric.</small>
       </div>
-      <div class="col-12 col-xl-6">
+      <div v-if="report === 'products'" class="col-12">
         <DashboardWidget title="Top-selling products" description="Top ten by gross sales.">
           <DashboardBarTable :rows="rankRows(data.products)" :format="rankFormat" />
         </DashboardWidget>
       </div>
-      <div class="col-12 col-xl-6">
+      <div v-if="report === 'customers'" class="col-12">
         <DashboardWidget title="Top customers" description="Top ten by gross sales.">
           <DashboardBarTable :rows="rankRows(data.customers)" :format="rankFormat" />
         </DashboardWidget>
       </div>
     </div>
-    <p v-else class="text-body-secondary">No monetary activity in the selected scope.</p>
+    <p v-else-if="report !== 'logistics'" class="text-body-secondary">No monetary activity in the selected scope.</p>
 
-    <template v-if="data.includesTenantLogistics">
+    <template v-if="report === 'logistics' && data.includesTenantLogistics">
       <div class="row g-3">
-        <div class="col-12 col-xl-6">
+        <div class="col-12">
           <DashboardWidget title="Shipment pipeline" description="Tenant-wide current shipment statuses, independent of sales date filter.">
             <DashboardBarTable :rows="shipmentRows" />
             <RouterLink :to="{ name: 'inbound-shipments', params: { tenantId } }">Open inbound shipments</RouterLink>
           </DashboardWidget>
         </div>
-        <div class="col-12 col-xl-6">
+        <div class="col-12">
           <DashboardWidget title="Expected arrivals" description="Up to ten shipped containers ordered by expected arrival.">
             <p v-if="!data.arrivals.length" class="text-body-secondary">No shipments in transit.</p>
             <article v-for="arrival in data.arrivals" :key="arrival.id" class="border rounded p-2">
@@ -118,6 +118,6 @@ function date(value: string) {
         <RouterLink :to="{ name: 'inbound-shipments', params: { tenantId } }">Review shipments</RouterLink>
       </DashboardWidget>
     </template>
-    <p v-else class="small text-body-secondary">Select all warehouses to view tenant-wide shipment information.</p>
+    <p v-else-if="report === 'logistics'" class="small text-body-secondary">Select all warehouses to view tenant-wide shipment information.</p>
   </section>
 </template>

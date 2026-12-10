@@ -11,6 +11,7 @@ const props = defineProps<{
   currency: string
   tenantId: string
   timeZone: string
+  report: string
 }>()
 const format = (value: number) => formatDashboardMoney(value, props.currency)
 const methodRows = computed(() => props.data.paymentMethods.filter(row => row.currency === props.currency)
@@ -43,32 +44,32 @@ function overdue(value: string | null) {
 </script>
 
 <template>
-  <section class="d-flex flex-column gap-3">
+  <section class="d-flex flex-column gap-2">
     <div>
       <h2 class="h4 mb-1">Warehouse operations</h2>
       <p class="small text-body-secondary mb-0">Only warehouses you administer. Stock, deliveries and outstanding invoices are current snapshots.</p>
     </div>
-    <div class="row g-3">
-      <div v-if="currency" class="col-12 col-sm-6 col-xl-4">
+    <div v-if="report === 'warehouse-summary'" class="row g-2">
+      <div v-if="currency" class="col-12 col-sm-6">
         <DashboardMetricCard label="Cash receipts" :value="format(cash)"
           description="Selected period; not physical cash on hand" />
       </div>
-      <div class="col-12 col-sm-6 col-xl-4">
+      <div class="col-12 col-sm-6">
         <DashboardMetricCard label="Available stock over 30 days" :value="oldStock.toLocaleString()"
           description="Packages requiring inspection" />
       </div>
-      <div class="col-12 col-sm-6 col-xl-4">
+      <div class="col-12 col-sm-6">
         <DashboardMetricCard label="Delivered awaiting receipt" :value="waiting" description="Current warehouse deliveries" />
       </div>
     </div>
-    <div class="row g-3">
-      <div v-if="currency" class="col-12 col-xl-6">
+    <div v-if="report === 'payment-methods' || report === 'stock-age'" class="row g-2">
+      <div v-if="currency && report === 'payment-methods'" class="col-12">
         <DashboardWidget title="Collections by payment method" description="Gross receipts in the selected period, attributed to the original sale warehouse.">
           <DashboardDonutTable :rows="methodRows" :format="format" />
           <RouterLink :to="{ name: 'sales', params: { tenantId } }">Open sales to record payments</RouterLink>
         </DashboardWidget>
       </div>
-      <div class="col-12 col-xl-6">
+      <div v-if="report === 'stock-age'" class="col-12">
         <DashboardWidget title="Available stock ageing" description="Age since original receipt; transfers do not restart the clock.">
           <DashboardBarTable :rows="ageing" />
           <small class="text-body-secondary">Age is an inspection indicator, not proof of spoilage.</small>
@@ -76,7 +77,7 @@ function overdue(value: string | null) {
         </DashboardWidget>
       </div>
     </div>
-    <DashboardWidget title="Stock requiring attention" description="Up to 20 oldest available batches over 30 days old or with unknown receipt dates.">
+    <DashboardWidget v-if="report === 'old-stock'" title="Stock requiring attention" description="Up to 20 oldest available batches over 30 days old or with unknown receipt dates.">
       <p v-if="!data.ageingBatches.length" class="text-body-secondary">No batches meet the attention threshold.</p>
       <div v-else class="table-responsive">
         <table class="table table-sm align-middle">
@@ -91,7 +92,7 @@ function overdue(value: string | null) {
         </table>
       </div>
     </DashboardWidget>
-    <DashboardWidget v-if="currency" title="Customer collections to follow up" description="Up to 20 outstanding invoices per currency, overdue invoices first.">
+    <DashboardWidget v-if="currency && report === 'outstanding-invoices'" title="Customer collections to follow up" description="Up to 20 outstanding invoices per currency, overdue invoices first.">
       <p v-if="!invoices.length" class="text-body-secondary">No outstanding invoices in this currency.</p>
       <div v-else class="table-responsive">
         <table class="table table-sm align-middle">
@@ -107,13 +108,13 @@ function overdue(value: string | null) {
       </div>
       <RouterLink :to="{ name: 'sales', params: { tenantId } }">Open sales and customer invoices</RouterLink>
     </DashboardWidget>
-    <div class="row g-3">
-      <div class="col-12 col-xl-6">
+    <div v-if="report === 'deliveries'" class="row g-2">
+      <div class="col-12">
         <DashboardWidget title="Warehouse delivery pipeline" description="Delivery-level statuses, not whole-container statuses.">
           <DashboardBarTable :rows="deliveries" />
         </DashboardWidget>
       </div>
-      <div class="col-12 col-xl-6">
+      <div class="col-12">
         <DashboardWidget title="Incoming deliveries" description="Up to 20 planned, in-transit or delivered allocations awaiting receipt.">
           <p v-if="!data.deliveries.length" class="text-body-secondary">No pending deliveries.</p>
           <article v-for="delivery in data.deliveries" :key="delivery.id" class="border rounded p-2">
@@ -125,7 +126,7 @@ function overdue(value: string | null) {
         </DashboardWidget>
       </div>
     </div>
-    <DashboardWidget title="Quick actions">
+    <DashboardWidget v-if="report === 'warehouse-summary'" title="Quick actions">
       <div class="d-flex flex-wrap gap-2">
         <RouterLink class="btn btn-outline-primary" :to="{ name: 'sales', params: { tenantId } }">Sales / record payment</RouterLink>
         <RouterLink class="btn btn-outline-primary" :to="{ name: 'inventory', params: { tenantId } }">Inventory / transfers</RouterLink>
