@@ -10,6 +10,8 @@ using CrateSync.Platform.BuildingBlocks.Application.Behaviors;
 using CrateSync.Platform.BuildingBlocks.Infrastructure;
 using CrateSync.Platform.Catalog.Application;
 using CrateSync.Platform.Catalog.Infrastructure;
+using CrateSync.Platform.Dashboard.Application;
+using CrateSync.Platform.Dashboard.Infrastructure;
 using CrateSync.Platform.Finance.Application;
 using CrateSync.Platform.Finance.Infrastructure;
 using CrateSync.Platform.Invoicing.Application;
@@ -130,6 +132,9 @@ builder.Services.AddInventoryInfrastructure(builder.Configuration);
 builder.Services.AddSalesApplication();
 builder.Services.AddSalesInfrastructure(builder.Configuration);
 builder.Services.AddHostedService<OutboxWorker>();
+
+builder.Services.AddDashboardApplication();
+builder.Services.AddDashboardInfrastructure();
 
 builder.Services.AddFinanceApplication();
 builder.Services.AddFinanceInfrastructure(builder.Configuration);
