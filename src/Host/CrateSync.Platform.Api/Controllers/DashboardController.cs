@@ -1,0 +1,121 @@
+using CrateSync.Platform.Api.Authorization;
+using CrateSync.Platform.BuildingBlocks.Application;
+using CrateSync.Platform.Dashboard.Application.Abstractions;
+using CrateSync.Platform.Dashboard.Application.Overview.GetOverview;
+using CrateSync.Platform.Dashboard.Contracts;
+using CrateSync.Platform.Identity.Domain.Authorization;
+using CrateSync.Platform.Tenancy.Contracts;
+using MediatR;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace CrateSync.Platform.Api.Controllers;
+
+[ApiController]
+[Authorize]
+[Route("api/dashboard")]
+public sealed class DashboardController(
+    ITenantContext tenantContext,
+    ICurrentTenantAccessService accessService,
+    IDashboardReadService readService,
+    ITenantSettingsProvider settings,
+    ISender sender,
+    TimeProvider clock) : ControllerBase
+{
+    [HttpGet("capabilities")]
+    public async Task<IActionResult> Capabilities(CancellationToken cancellationToken)
+    {
+        var scope = await GetScopeAsync(cancellationToken);
+        if (scope is null)
+            return Forbid();
+
+        var preferences = await settings.GetAsync(scope.TenantId, cancellationToken);
+        var zone = ResolveZone(preferences?.TimeZone);
+        var warehouses = await readService.GetWarehousesAsync(scope, cancellationToken);
+        var canCollect = await CanViewCollectionsAsync(scope, cancellationToken);
+        var canViewFinance = await accessService.HasPermissionAsync(TenantPermission.ViewMargins, cancellationToken);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new DashboardCapabilities(scope.TenantWide, canCollect, canViewFinance,
+            warehouses, zone.Id, preferences?.BaseCurrency));
+    }
+
+    [HttpGet("overview")]
+    public async Task<IActionResult> Overview(DateOnly? from, DateOnly? to, Guid? warehouseId,
+        CancellationToken cancellationToken)
+    {
+        var scope = await GetScopeAsync(cancellationToken);
+        if (scope is null)
+            return Forbid();
+
+        // Non-financial warehouse members must not obtain collection data simply
+        // by supplying another warehouse ID or a tenant-wide request.
+        var includeCollections = await CanViewCollectionsAsync(scope, cancellationToken);
+        if (warehouseId.HasValue)
+        {
+            var warehouses = await readService.GetWarehousesAsync(scope, cancellationToken);
+            if (!warehouses.Any(warehouse => warehouse.Id == warehouseId.Value))
+                return Forbid();
+            scope = scope.Restrict(warehouseId.Value);
+        }
+
+        var preferences = await settings.GetAsync(scope.TenantId, cancellationToken);
+        var zone = ResolveZone(preferences?.TimeZone);
+        var now = clock.GetUtcNow();
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
+        var end = to ?? today;
+        var start = from ?? new DateOnly(end.Year, end.Month, 1);
+        if (start.Year < 2000 || end > today || end < start || end.DayNumber - start.DayNumber > 365)
+            return BadRequest(new { title = "Choose a valid date range of at most 366 days ending today or earlier." });
+
+        if (!TryBoundary(start, zone, out var fromUtc) || !TryBoundary(end.AddDays(1), zone, out var toUtc))
+            return BadRequest(new { title = "Date range has an invalid local time boundary." });
+
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await sender.Send(new GetDashboardOverviewQuery(scope, includeCollections,
+            start, end, fromUtc, toUtc, now), cancellationToken));
+    }
+
+    private async Task<DashboardScope?> GetScopeAsync(CancellationToken cancellationToken)
+    {
+        if (!tenantContext.HasTenant || !await accessService.HasTenantAccessAsync(cancellationToken))
+            return null;
+
+        // Viewer/warehouse-user dashboards remain operational only. Financial
+        // collections are restricted to the existing invoice permission or
+        // warehouses where the user has administrative authority.
+        var tenantWide = await accessService.HasTenantWideReadAsync(cancellationToken);
+        var assigned = await accessService.GetAssignedWarehouseIdsAsync(cancellationToken);
+        return new DashboardScope(tenantContext.TenantId, tenantWide, assigned.ToArray());
+    }
+
+    private async Task<bool> CanViewCollectionsAsync(DashboardScope scope, CancellationToken cancellationToken)
+    {
+        if (await accessService.HasPermissionAsync(TenantPermission.ViewCustomerInvoices, cancellationToken))
+            return true;
+        if (scope.TenantWide || scope.IsEmpty)
+            return false;
+
+        // A mixed WarehouseUser/WarehouseAdmin assignment must not expose
+        // collections from the non-administered warehouse.
+        foreach (var warehouse in scope.WarehouseIds)
+            if (!await accessService.CanAdminWarehouseAsync(warehouse, cancellationToken))
+                return false;
+        return true;
+    }
+
+    private static TimeZoneInfo ResolveZone(string? id) =>
+        !string.IsNullOrWhiteSpace(id) && TimeZoneInfo.TryFindSystemTimeZoneById(id, out var zone)
+            ? zone : TimeZoneInfo.Utc;
+
+    private static bool TryBoundary(DateOnly date, TimeZoneInfo zone, out DateTimeOffset boundary)
+    {
+        var local = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
+        if (zone.IsInvalidTime(local))
+        {
+            boundary = default;
+            return false;
+        }
+        boundary = new DateTimeOffset(local, zone.GetUtcOffset(local)).ToUniversalTime();
+        return true;
+    }
+}
