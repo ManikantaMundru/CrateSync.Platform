@@ -1,108 +1,216 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import {
-  CBadge,
-  CCard,
-  CCardBody,
-} from '@coreui/vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
+import DashboardMetricCard from '@/components/dashboard/DashboardMetricCard.vue'
+import DashboardWidget from '@/components/dashboard/DashboardWidget.vue'
+import DashboardBarTable from '@/components/dashboard/DashboardBarTable.vue'
+import DashboardFilters from '@/components/dashboard/DashboardFilters.vue'
+import {
+  getDashboardCapabilities, getDashboardOverview, formatDashboardMoney,
+  type DashboardCapabilities, type DashboardFilter, type DashboardOverview,
+} from '@/services/dashboard'
 
 const auth = useAuthStore()
+const tenant = computed(() => auth.me?.currentTenant ?? null)
+const capabilities = ref<DashboardCapabilities | null>(null)
+const overview = ref<DashboardOverview | null>(null)
+const filter = ref<DashboardFilter>({ from: '', to: '', warehouseId: '' })
+const currency = ref('')
+const busy = ref(false)
+const error = ref('')
+let request: AbortController | null = null
+let generation = 0
+let timer: ReturnType<typeof setInterval> | undefined
 
-const currentTenant = computed(
-  () => auth.me?.currentTenant ?? null,
-)
+const title = computed(() => {
+  if (tenant.value?.accessMode === 'SuperAdmin' || tenant.value?.roles.includes('TenantOwner'))
+    return 'Business overview'
+  if (tenant.value?.roles.includes('Finance')) return 'Financial overview'
+  if (tenant.value?.roles.includes('TenantAdmin')) return 'Operations overview'
+  return 'Warehouse overview'
+})
+const money = computed(() => overview.value?.currencies.find(row => row.currency === currency.value))
+const format = (amount: number) => formatDashboardMoney(amount, currency.value)
+const orders = computed(() => overview.value ? [
+  { label: 'Awaiting dispatch (current)', value: overview.value.orders.awaitingDispatch },
+  { label: 'Dispatched (current)', value: overview.value.orders.dispatched },
+  { label: 'Fulfilled (period)', value: overview.value.orders.fulfilled },
+] : [])
+const stock = computed(() => overview.value ? [
+  { label: 'Available packages', value: overview.value.stock.available },
+  { label: 'Reserved packages', value: overview.value.stock.reserved },
+  { label: 'On-hand packages', value: overview.value.stock.onHand },
+] : [])
+const collections = computed(() => money.value ? [
+  { label: 'Gross sales', value: money.value.grossSales },
+  { label: 'Gross receipts', value: money.value.grossCollections },
+  { label: 'Refunds paid', value: money.value.refundsPaid },
+  { label: 'Net collections', value: money.value.netCollections },
+] : [])
 
-const tenantWide = computed(() => currentTenant.value?.accessMode === 'SuperAdmin' || currentTenant.value?.roles.some(r => ['TenantAdmin', 'TenantOwner', 'Finance', 'Viewer'].includes(r)) === true)
-const financial = computed(() => currentTenant.value?.accessMode === 'SuperAdmin' || currentTenant.value?.roles.some(r => ['TenantOwner', 'Finance'].includes(r)) === true)
+async function refresh(reset = false) {
+  if (!tenant.value || !auth.isAuthenticated) return
+  if (!reset && filter.value.from && filter.value.to && filter.value.from > filter.value.to) {
+    error.value = 'From date must not be after To date.'
+    overview.value = null
+    return
+  }
 
-function displayRole(role: string) {
-  return role === 'TenantAdmin'
-    ? 'Administrator'
-    : role
+  request?.abort()
+  const controller = new AbortController()
+  request = controller
+  const current = ++generation
+  const tenantId = tenant.value.tenantId
+  const isCurrent = () => current === generation && tenantId === tenant.value?.tenantId
+  busy.value = true
+  error.value = ''
+  try {
+    const access = await getDashboardCapabilities(controller.signal)
+    if (!isCurrent()) return
+    capabilities.value = access
+    // A membership change must never leave previously authorized amounts visible.
+    overview.value = null
+    if (filter.value.warehouseId && !access.warehouses.some(w => w.id === filter.value.warehouseId))
+      filter.value = { ...filter.value, warehouseId: '' }
+    const result = await getDashboardOverview(filter.value, controller.signal)
+    if (!isCurrent()) return
+    overview.value = result
+    filter.value = { ...filter.value, from: result.from, to: result.to }
+    const currencies = result.currencies.map(row => row.currency)
+    if (!currencies.includes(currency.value))
+      currency.value = access.baseCurrency && currencies.includes(access.baseCurrency)
+        ? access.baseCurrency : currencies[0] ?? ''
+  } catch (exception) {
+    if (!isCurrent() || controller.signal.aborted) return
+    overview.value = null
+    error.value = exception instanceof Error ? exception.message : 'Unable to load dashboard.'
+  } finally {
+    if (isCurrent()) busy.value = false
+  }
 }
+
+function apply(next: DashboardFilter) {
+  filter.value = next
+  overview.value = null
+  void refresh()
+}
+function refreshVisible() {
+  if (document.visibilityState === 'visible' && !busy.value) void refresh()
+}
+watch(() => [tenant.value?.tenantId, auth.isAuthenticated], () => {
+  generation++
+  request?.abort()
+  capabilities.value = null
+  overview.value = null
+  currency.value = ''
+  filter.value = { from: '', to: '', warehouseId: '' }
+  busy.value = false
+  error.value = ''
+  void refresh(true)
+}, { immediate: true, flush: 'sync' })
+onMounted(() => {
+  timer = setInterval(refreshVisible, 60_000)
+  document.addEventListener('visibilitychange', refreshVisible)
+})
+onBeforeUnmount(() => {
+  generation++
+  request?.abort()
+  if (timer !== undefined) clearInterval(timer)
+  document.removeEventListener('visibilitychange', refreshVisible)
+})
 </script>
 
 <template>
   <section class="page-stack">
     <div class="page-heading">
       <div>
-        <p class="eyebrow">
-          Organisation workspace
-        </p>
-        <h1>
-          {{
-            currentTenant?.name ??
-            'Organisation workspace'
-          }}
-        </h1>
-        <p>
-          Your operational dashboard will
-          live here.
-        </p>
+        <p class="eyebrow">{{ tenant?.name ?? 'Organisation workspace' }}</p>
+        <h1>{{ title }}</h1>
+        <p>Sales, collections and inventory within your authorized scope.</p>
       </div>
-
-      <div class="badge-row">
-        <CBadge
-          v-if="
-            currentTenant?.accessMode ===
-            'SuperAdmin'
-          "
-          color="warning"
-        >
-          SuperAdmin
-        </CBadge>
-
-        <CBadge
-          v-for="role in currentTenant?.roles ?? []"
-          :key="role"
-          color="info"
-        >
-          {{ displayRole(role) }}
-        </CBadge>
-      </div>
+      <small v-if="overview" class="text-body-secondary">
+        Updated {{ new Date(overview.asOfUtc).toLocaleTimeString() }} · Refreshes every minute
+      </small>
     </div>
 
-    <div class="metric-grid">
-      <CCard v-if="tenantWide || currentTenant?.warehouses.some(w => w.role === 'WarehouseAdmin')" class="metric-card">
-        <CCardBody>
-          <span>Sales</span>
-          <strong>Ready</strong>
-          <small>
-            Orders and dispatch workflows
-          </small>
-        </CCardBody>
-      </CCard>
-
-      <CCard class="metric-card">
-        <CCardBody>
-          <span>Inventory</span>
-          <strong>Ready</strong>
-          <small>
-            Stock and warehouse balances
-          </small>
-        </CCardBody>
-      </CCard>
-
-      <CCard class="metric-card">
-        <CCardBody>
-          <span>Inbound</span>
-          <strong>Ready</strong>
-          <small>
-            Shipment and receiving workflows
-          </small>
-        </CCardBody>
-      </CCard>
-
-      <CCard v-if="financial" class="metric-card">
-        <CCardBody>
-          <span>Finance</span>
-          <strong>Ready</strong>
-          <small>
-            Receivables and payables
-          </small>
-        </CCardBody>
-      </CCard>
+    <DashboardFilters v-if="capabilities" :filter="filter" :capabilities="capabilities"
+      :busy="busy" @apply="apply" @refresh="refresh()" />
+    <small v-if="capabilities" class="text-body-secondary">
+      Reporting timezone: {{ capabilities.timeZone }}. Stock and receivables are current balances, not historical snapshots.
+    </small>
+    <div v-if="error" class="alert alert-danger" role="alert">{{ error }}
+      <button class="btn btn-sm btn-outline-danger ms-2" @click="refresh()">Retry</button>
     </div>
+    <p v-if="busy && !overview" role="status">Loading dashboard…</p>
+
+    <template v-if="overview">
+      <div class="row g-3">
+        <div class="col-6 col-xl-3">
+          <DashboardMetricCard label="Fulfilled orders" :value="overview.orders.fulfilled" description="Selected period" />
+        </div>
+        <div class="col-6 col-xl-3">
+          <DashboardMetricCard label="Awaiting dispatch" :value="overview.orders.awaitingDispatch" description="Current" />
+        </div>
+        <div class="col-6 col-xl-3">
+          <DashboardMetricCard label="Available stock" :value="overview.stock.available.toLocaleString()" description="Packages · current" />
+        </div>
+        <div class="col-6 col-xl-3">
+          <DashboardMetricCard label="Awaiting invoice" :value="overview.orders.missingInvoices" description="Fulfilled in selected period" />
+        </div>
+      </div>
+
+      <div v-if="capabilities?.canViewCollections && overview.currencies.length" class="d-flex align-items-center gap-2 flex-wrap">
+        <label for="dashboard-currency" class="form-label mb-0">Reporting currency</label>
+        <select id="dashboard-currency" v-model="currency" class="form-select w-auto">
+          <option v-for="row in overview.currencies" :key="row.currency" :value="row.currency">{{ row.currency }}</option>
+        </select>
+      </div>
+      <div v-if="money" class="row g-3">
+        <div class="col-6 col-xl-3">
+          <DashboardMetricCard label="Gross fulfilled sales" :value="format(money.grossSales)" description="Before credit notes · period" />
+        </div>
+        <div class="col-6 col-xl-3">
+          <DashboardMetricCard label="Net collections" :value="format(money.netCollections)" description="Receipts less refunds · period" />
+        </div>
+        <div class="col-6 col-xl-3">
+          <DashboardMetricCard label="Outstanding" :value="format(money.outstanding)" description="Current balance" />
+        </div>
+        <div class="col-6 col-xl-3">
+          <DashboardMetricCard label="Overdue" :value="format(money.overdue)" description="Current past-due balance" />
+        </div>
+      </div>
+      <p v-else-if="capabilities?.canViewCollections" class="text-body-secondary">No monetary activity in this scope.</p>
+
+      <div class="row g-3">
+        <div v-if="money" class="col-12 col-xl-6">
+          <DashboardWidget title="Sales and collections" description="Selected reporting period; not a cash balance.">
+            <DashboardBarTable :rows="collections" :format="format" />
+          </DashboardWidget>
+        </div>
+        <div v-if="money" class="col-12 col-xl-6">
+          <DashboardWidget title="Receivables" description="Current balances across all dates.">
+            <DashboardBarTable :rows="[
+              { label: 'Outstanding', value: money.outstanding },
+              { label: 'Overdue (part of outstanding)', value: money.overdue },
+              { label: 'Refund liability', value: money.refundLiability },
+            ]" :format="format" />
+          </DashboardWidget>
+        </div>
+        <div class="col-12 col-xl-6">
+          <DashboardWidget title="Order pipeline" description="Current dispatch queue and period fulfilments.">
+            <DashboardBarTable :rows="orders" />
+          </DashboardWidget>
+        </div>
+        <div class="col-12 col-xl-6">
+          <DashboardWidget title="Inventory" description="Current quantities; available and reserved are parts of on-hand stock.">
+            <DashboardBarTable :rows="stock" />
+          </DashboardWidget>
+        </div>
+      </div>
+      <div v-if="overview.orders.missingInvoices > 0" class="alert alert-warning">
+        {{ overview.orders.missingInvoices }} fulfilled order(s) in this period are awaiting invoice registration.
+        Refresh later or contact Finance if they remain outstanding.
+      </div>
+    </template>
   </section>
 </template>
