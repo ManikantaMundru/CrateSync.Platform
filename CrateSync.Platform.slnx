@@ -5,11 +5,11 @@
   </Folder>
   <Folder Name="/src/" />
   <Folder Name="/src/BuildingBlocks/">
-    <Project Path="src/BuildingBlocks/CrateSync.Platform.Documents.Abstractions/CrateSync.Platform.Documents.Abstractions.csproj" />
-    <Project Path="src/BuildingBlocks/CrateSync.Platform.Documents.QuestPdf/CrateSync.Platform.Documents.QuestPdf.csproj" />
     <Project Path="src/BuildingBlocks/CrateSync.Platform.BuildingBlocks.Application/CrateSync.Platform.BuildingBlocks.Application.csproj" />
     <Project Path="src/BuildingBlocks/CrateSync.Platform.BuildingBlocks.Domain/CrateSync.Platform.BuildingBlocks.Domain.csproj" />
     <Project Path="src/BuildingBlocks/CrateSync.Platform.BuildingBlocks.Infrastructure/CrateSync.Platform.BuildingBlocks.Infrastructure.csproj" />
+    <Project Path="src/BuildingBlocks/CrateSync.Platform.Documents.Abstractions/CrateSync.Platform.Documents.Abstractions.csproj" />
+    <Project Path="src/BuildingBlocks/CrateSync.Platform.Documents.QuestPdf/CrateSync.Platform.Documents.QuestPdf.csproj" />
     <Project Path="src/BuildingBlocks/CrateSync.Platform.IntegrationContracts/CrateSync.Platform.IntegrationContracts.csproj" />
   </Folder>
   <Folder Name="/src/Host/">
@@ -29,12 +29,6 @@
     <Project Path="src/Modules/Finance/CrateSync.Platform.Finance.Domain/CrateSync.Platform.Finance.Domain.csproj" />
     <Project Path="src/Modules/Finance/CrateSync.Platform.Finance.Infrastructure/CrateSync.Platform.Finance.Infrastructure.csproj" />
   </Folder>
-  <Folder Name="/src/Modules/Invoicing/">
-    <Project Path="src/Modules/Invoicing/CrateSync.Platform.Invoicing.Application/CrateSync.Platform.Invoicing.Application.csproj" />
-    <Project Path="src/Modules/Invoicing/CrateSync.Platform.Invoicing.Contracts/CrateSync.Platform.Invoicing.Contracts.csproj" />
-    <Project Path="src/Modules/Invoicing/CrateSync.Platform.Invoicing.Domain/CrateSync.Platform.Invoicing.Domain.csproj" />
-    <Project Path="src/Modules/Invoicing/CrateSync.Platform.Invoicing.Infrastructure/CrateSync.Platform.Invoicing.Infrastructure.csproj" />
-  </Folder>
   <Folder Name="/src/Modules/Identity/">
     <Project Path="src/Modules/Identity/CrateSync.Platform.Identity.Domain/CrateSync.Platform.Identity.Domain.csproj" />
     <Project Path="src/Modules/Identity/CrateSync.Platform.Identity.Infrastructure/CrateSync.Platform.Identity.Infrastructure.csproj" />
@@ -50,6 +44,12 @@
     <Project Path="src/Modules/Inventory/CrateSync.Platform.Inventory.Contracts/CrateSync.Platform.Inventory.Contracts.csproj" />
     <Project Path="src/Modules/Inventory/CrateSync.Platform.Inventory.Domain/CrateSync.Platform.Inventory.Domain.csproj" />
     <Project Path="src/Modules/Inventory/CrateSync.Platform.Inventory.Infrastructure/CrateSync.Platform.Inventory.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Invoicing/" Id="faba5aed-8473-ecdd-f898-04a2f061ec74">
+    <Project Path="src/Modules/Invoicing/CrateSync.Platform.Invoicing.Application/CrateSync.Platform.Invoicing.Application.csproj" />
+    <Project Path="src/Modules/Invoicing/CrateSync.Platform.Invoicing.Contracts/CrateSync.Platform.Invoicing.Contracts.csproj" />
+    <Project Path="src/Modules/Invoicing/CrateSync.Platform.Invoicing.Domain/CrateSync.Platform.Invoicing.Domain.csproj" />
+    <Project Path="src/Modules/Invoicing/CrateSync.Platform.Invoicing.Infrastructure/CrateSync.Platform.Invoicing.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/src/Modules/Sales/">
     <Project Path="src/Modules/Sales/CrateSync.Platform.Sales.Application/CrateSync.Platform.Sales.Application.csproj" />
