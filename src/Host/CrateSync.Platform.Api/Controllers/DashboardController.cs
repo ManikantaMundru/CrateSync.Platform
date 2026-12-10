@@ -4,6 +4,7 @@ using CrateSync.Platform.Dashboard.Application.Abstractions;
 using CrateSync.Platform.Dashboard.Application.Overview.GetOverview;
 using CrateSync.Platform.Dashboard.Application.Operations.GetOperations;
 using CrateSync.Platform.Dashboard.Contracts;
+using CrateSync.Platform.Dashboard.Application.Warehouses.GetWarehouseOperations;
 using CrateSync.Platform.Identity.Domain.Authorization;
 using CrateSync.Platform.Tenancy.Contracts;
 using MediatR;
@@ -37,7 +38,8 @@ public sealed class DashboardController(
         var canViewFinance = await accessService.HasPermissionAsync(TenantPermission.ViewMargins, cancellationToken);
         Response.Headers.CacheControl = "no-store";
         return Ok(new DashboardCapabilities(scope.TenantWide, canCollect, canViewFinance,
-            warehouses, zone.Id, preferences?.BaseCurrency, await CanViewOperationsAsync(scope, cancellationToken)));
+            warehouses, zone.Id, preferences?.BaseCurrency, await CanViewOperationsAsync(scope, cancellationToken),
+            await GetAdministeredWarehousesAsync(scope, warehouses, cancellationToken)));
     }
 
     [HttpGet("overview")]
@@ -104,6 +106,53 @@ public sealed class DashboardController(
         Response.Headers.CacheControl = "no-store";
         return Ok(await sender.Send(new GetDashboardOperationsQuery(scope, start, end, zone, now,
             IncludeTenantLogistics: !warehouseId.HasValue), cancellationToken));
+    }
+
+    [HttpGet("warehouse-operations")]
+    public async Task<IActionResult> WarehouseOperations(DateOnly? from, DateOnly? to, Guid? warehouseId,
+        CancellationToken cancellationToken)
+    {
+        var scope = await GetScopeAsync(cancellationToken);
+        if (scope is null)
+            return Forbid();
+
+        var warehouses = await readService.GetWarehousesAsync(scope, cancellationToken);
+        var administered = await GetAdministeredWarehousesAsync(scope, warehouses, cancellationToken);
+        if (administered.Count == 0 || (warehouseId.HasValue && !administered.Contains(warehouseId.Value)))
+            return Forbid();
+
+        var restricted = new DashboardScope(scope.TenantId, false,
+            warehouseId.HasValue ? [warehouseId.Value] : administered.ToArray());
+
+        var preferences = await settings.GetAsync(scope.TenantId, cancellationToken);
+        var zone = ResolveZone(preferences?.TimeZone);
+        var now = clock.GetUtcNow();
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
+        var end = to ?? today;
+        var start = from ?? new DateOnly(end.Year, end.Month, 1);
+        if (start.Year < 2000 || end > today || end < start || end.DayNumber - start.DayNumber > 365)
+            return BadRequest(new { title = "Choose a valid date range of at most 366 days ending today or earlier." });
+        if (!TryBoundary(start, zone, out var fromUtc) || !TryBoundary(end.AddDays(1), zone, out var toUtc))
+            return BadRequest(new { title = "Date range has an invalid local time boundary." });
+
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await sender.Send(new GetWarehouseOperationsQuery(restricted, fromUtc, toUtc, now), cancellationToken));
+    }
+
+    private async Task<IReadOnlyList<Guid>> GetAdministeredWarehousesAsync(DashboardScope scope,
+        IReadOnlyList<DashboardWarehouse> warehouses, CancellationToken cancellationToken)
+    {
+        // Tenant-wide operational administrators already have their own dashboard.
+        // Permit explicit warehouse views for them, but never grant finance-only
+        // or viewer roles access merely because they have tenant-wide read.
+        if (await CanViewOperationsAsync(scope, cancellationToken))
+            return warehouses.Select(warehouse => warehouse.Id).ToArray();
+
+        var administered = new List<Guid>();
+        foreach (var warehouse in warehouses)
+            if (await accessService.CanAdminWarehouseAsync(warehouse.Id, cancellationToken))
+                administered.Add(warehouse.Id);
+        return administered;
     }
 
     private async Task<bool> CanViewOperationsAsync(DashboardScope scope, CancellationToken cancellationToken) =>

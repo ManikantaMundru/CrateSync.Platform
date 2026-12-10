@@ -1,6 +1,7 @@
 using CrateSync.Platform.Dashboard.Application.Abstractions;
 using CrateSync.Platform.Dashboard.Application.Operations.GetOperations;
 using CrateSync.Platform.Dashboard.Infrastructure.Read;
+using CrateSync.Platform.Dashboard.Application.Warehouses.GetWarehouseOperations;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CrateSync.Platform.Dashboard.Infrastructure;
@@ -11,6 +12,7 @@ public static class DependencyInjection
     {
         services.AddScoped<IDashboardReadService, DashboardReadService>();
         services.AddScoped<IDashboardOperationsReadService, DashboardOperationsReadService>();
+        services.AddScoped<IWarehouseDashboardReadService, WarehouseDashboardReadService>();
         return services;
     }
 }
