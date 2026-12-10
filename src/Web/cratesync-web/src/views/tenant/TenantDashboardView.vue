@@ -44,7 +44,7 @@ const availableCurrencies = computed(() => [...new Set([
   ...(warehouseData.value?.outstandingInvoices.map(row => row.currency) ?? []),
 ])].sort())
 const reportOptions = computed(() => {
-  const options = []
+  const options: { value: string; label: string }[] = []
   if (capabilities.value?.canViewOperations) {
     options.push({ value: 'trend', label: 'Sales & collections trend' },
       { value: 'warehouse-sales', label: 'Sales by warehouse' },
@@ -63,14 +63,18 @@ const reportOptions = computed(() => {
       { value: 'deliveries', label: 'Incoming deliveries' },
       { value: 'warehouse-summary', label: 'Warehouse summary & actions' })
   }
-  if (capabilities.value?.canViewCollections || availableCurrencies.value.length) options.push({ value: 'collections', label: 'Sales & collections summary' },
+  if (capabilities.value?.canViewCollections || (showWarehouse && filter.value.warehouseId && capabilities.value?.administeredWarehouseIds?.includes(filter.value.warehouseId))) options.push({ value: 'collections', label: 'Sales & collections summary' },
     { value: 'receivables', label: 'Receivables' })
   options.push({ value: 'orders', label: 'Order pipeline' }, { value: 'inventory', label: 'Inventory' })
   if (capabilities.value?.canViewOperations && !filter.value.warehouseId)
     options.push({ value: 'logistics', label: 'Operations & exceptions overview' })
+  if (!capabilities.value?.tenantWide && showWarehouse) {
+    const index = options.findIndex(option => option.value === 'collections')
+    if (index >= 0) options.unshift(...options.splice(index, 1))
+  }
   return options
 })
-const showBreakdown = ref(false)
+const showBreakdown = ref(true)
 const relatedReports: Record<string, string[]> = {
   trend: ['warehouse-sales', 'warehouse-collections', 'products', 'customers', 'payment-methods'],
   'warehouse-sales': ['products', 'customers'],
@@ -92,16 +96,19 @@ function selectReport(value: string) {
   if (primaryReport.value === value) return
   primaryReport.value = value
   breakdownReport.value = ''
-  showBreakdown.value = false
 }
 watch(breakdownOptions, options => {
   if (!options.length) {
-    showBreakdown.value = false
+    // Keep the user's visibility preference when a report has no related options.
     breakdownReport.value = ''
   } else if (!options.some(option => option.value === breakdownReport.value)) {
     breakdownReport.value = options[0]?.value ?? ''
   }
 })
+const breakdownVisible = computed(() => showBreakdown.value && breakdownOptions.value.length > 0)
+function openMetric(report: string) {
+  if (reportOptions.value.some(option => option.value === report)) selectReport(report)
+}
 const operationReports = ['trend', 'warehouse-sales', 'warehouse-collections', 'products', 'customers', 'logistics']
 const warehouseReports = ['payment-methods', 'stock-age', 'outstanding-invoices', 'old-stock', 'deliveries', 'warehouse-summary']
 const money = computed(() => overview.value?.currencies.find(row => row.currency === currency.value))
@@ -159,7 +166,7 @@ async function refresh(reset = false) {
     overview.value = result
     filter.value = { ...filter.value, from: result.from, to: result.to }
     const currencies = result.currencies.map(row => row.currency)
-    if (!currencies.includes(currency.value))
+    if (!currencies.includes(currency.value) && !currency.value)
       currency.value = access.baseCurrency && currencies.includes(access.baseCurrency)
         ? access.baseCurrency : currencies[0] ?? ''
     const administered = access.administeredWarehouseIds ?? []
@@ -174,6 +181,10 @@ async function refresh(reset = false) {
         if (isCurrent() && !controller.signal.aborted)
           warehouseError.value = exception instanceof Error ? exception.message : 'Unable to load warehouse operations.'
       }
+    }
+    if (isCurrent() && !availableCurrencies.value.includes(currency.value)) {
+      currency.value = access.baseCurrency && availableCurrencies.value.includes(access.baseCurrency)
+        ? access.baseCurrency : availableCurrencies.value[0] ?? ''
     }
     if (access.canViewOperations && isCurrent()) {
       try {
@@ -211,7 +222,7 @@ watch(() => [tenant.value?.tenantId, auth.isAuthenticated], () => {
   currency.value = ''
   primaryReport.value = ''
   breakdownReport.value = ''
-  showBreakdown.value = false
+  showBreakdown.value = true
   warehouseData.value = null
   warehouseError.value = ''
   filter.value = { from: '', to: '', warehouseId: '' }
@@ -253,20 +264,27 @@ onBeforeUnmount(() => {
     <p v-if="busy && !overview" class="small mb-0" role="status">Loading dashboard…</p>
     <template v-if="overview">
       <div class="dashboard-kpis">
-        <DashboardMetricCard label="Fulfilled orders" :value="overview.orders.fulfilled" description="Selected period" />
-        <DashboardMetricCard label="Awaiting dispatch" :value="overview.orders.awaitingDispatch" description="Current" />
-        <DashboardMetricCard label="Available stock" :value="overview.stock.available.toLocaleString()" description="Packages · current" />
+        <DashboardMetricCard :interactive="reportOptions.some(option => option.value === ('orders'))" @activate="openMetric('orders')" label="Fulfilled orders" :value="overview.orders.fulfilled" description="Selected period" />
+        <DashboardMetricCard :interactive="reportOptions.some(option => option.value === ('orders'))" @activate="openMetric('orders')" label="Awaiting dispatch" :value="overview.orders.awaitingDispatch" description="Current" />
+        <DashboardMetricCard :interactive="reportOptions.some(option => option.value === ('inventory'))" @activate="openMetric('inventory')" label="Available stock" :value="overview.stock.available.toLocaleString()" description="Packages · current" />
         <DashboardMetricCard label="Awaiting invoice" :value="overview.orders.missingInvoices" description="Selected period" />
         <template v-if="money">
-          <DashboardMetricCard label="Gross fulfilled sales" :value="format(money.grossSales)" description="Before credits · period" />
-          <DashboardMetricCard label="Net collections" :value="format(money.netCollections)" description="Receipts less refunds" />
-          <DashboardMetricCard label="Outstanding" :value="format(money.outstanding)" description="Current balance" />
-          <DashboardMetricCard label="Overdue" :value="format(money.overdue)" description="Current past-due balance" />
+          <DashboardMetricCard :interactive="reportOptions.some(option => option.value === (capabilities?.canViewOperations ? 'trend' : 'collections'))" @activate="openMetric(capabilities?.canViewOperations ? 'trend' : 'collections')" label="Gross fulfilled sales" :value="format(money.grossSales)" description="Before credits · period" />
+          <DashboardMetricCard :interactive="reportOptions.some(option => option.value === ('collections'))" @activate="openMetric('collections')" label="Net collections" :value="format(money.netCollections)" description="Receipts less refunds" />
+          <DashboardMetricCard :interactive="reportOptions.some(option => option.value === ('receivables'))" @activate="openMetric('receivables')" label="Outstanding" :value="format(money.outstanding)" description="Current balance" />
+          <DashboardMetricCard :interactive="reportOptions.some(option => option.value === ('receivables'))" @activate="openMetric('receivables')" label="Overdue" :value="format(money.overdue)" description="Current past-due balance" />
         </template>
       </div>
-      <div class="dashboard-reports">
+      <div class="dashboard-reports" :class="{ 'with-breakdown': breakdownVisible }">
         <DashboardReportPanel label="Report" :model-value="primaryReport"
           :options="reportOptions" @update:model-value="selectReport">
+          <template #actions>
+            <button v-if="breakdownOptions.length" type="button" class="btn btn-sm btn-outline-secondary text-nowrap"
+              :aria-expanded="breakdownVisible" :aria-controls="breakdownVisible ? 'dashboard-breakdown' : undefined"
+              @click="showBreakdown = !showBreakdown">
+              {{ breakdownVisible ? 'Hide breakdown' : 'Show breakdown' }}
+            </button>
+          </template>
           <template #default="{ report }">
             <OperationsDashboard v-if="operationReports.includes(report) && operations && tenant && capabilities"
               :report="report" :data="operations" :currency="currency" :from="overview.from" :to="overview.to"
@@ -295,16 +313,8 @@ onBeforeUnmount(() => {
             </p>
           </template>
         </DashboardReportPanel>
-        <div v-if="breakdownOptions.length" class="breakdown-actions">
-          <button type="button" class="btn btn-sm btn-outline-primary"
-            :aria-expanded="showBreakdown" aria-controls="dashboard-breakdown"
-            @click="showBreakdown = !showBreakdown">
-            {{ showBreakdown ? 'Hide breakdown' : 'View breakdown' }}
-          </button>
-          <small class="text-body-secondary">Explore related information for this report.</small>
-        </div>
-        <DashboardReportPanel v-if="showBreakdown && breakdownOptions.length"
-          id="dashboard-breakdown" label="Breakdown" v-model="breakdownReport"
+        <DashboardReportPanel v-if="breakdownVisible"
+          id="dashboard-breakdown" label="Break down by" v-model="breakdownReport"
           :options="breakdownOptions">
           <template #default="{ report }">
             <OperationsDashboard v-if="operationReports.includes(report) && operations && tenant && capabilities"
@@ -357,10 +367,10 @@ onBeforeUnmount(() => {
 .dashboard-heading h1 { font-size: 1.1rem; margin: 0; }
 .dashboard-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: .5rem; }
 .dashboard-reports { display: grid; grid-template-columns: minmax(0, 1fr); gap: .65rem; align-items: start; }
-.breakdown-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
+.dashboard-reports.with-breakdown { grid-template-columns: minmax(0, 13fr) minmax(0, 7fr); align-items: stretch; }
 .currency-filter { flex: 0 0 auto; }
 @media (max-width: 991px) {
-  .dashboard-reports { grid-template-columns: minmax(0, 1fr); }
+  .dashboard-reports, .dashboard-reports.with-breakdown { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 480px) {
   .dashboard-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }

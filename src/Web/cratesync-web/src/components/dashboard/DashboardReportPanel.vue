@@ -24,6 +24,7 @@ watch(selected, value => {
           <option v-for="option in options" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
       </label>
+      <slot name="actions" />
     </header>
     <div class="report-content">
       <slot :report="selected" />
@@ -41,11 +42,17 @@ watch(selected, value => {
   flex-direction: column;
 }
 .report-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
   padding: .65rem .8rem;
   border-bottom: 1px solid var(--cui-border-color);
 }
 .report-label {
   display: flex;
+  flex: 1 1 14rem;
+  min-width: 0;
   align-items: center;
   gap: .6rem;
   font-size: .72rem;
@@ -64,6 +71,7 @@ watch(selected, value => {
   min-width: 0;
   overflow: auto;
   max-height: 540px;
+  flex: 1;
 }
 @media (max-width: 991px) {
   .report-content { max-height: 460px; }
