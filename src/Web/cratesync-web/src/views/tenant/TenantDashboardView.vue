@@ -393,6 +393,9 @@ async function refresh(reset = false) {
     if (isCurrent()) {
       busy.value = false
       refreshing.value = false
+      if (overview.value && requiredReportGroups(currentReports()).some(group => !loadedGroups.has(group) &&
+        !(group === 'finance' ? financeError.value : group === 'operations' ? operationsError.value : warehouseError.value)))
+        void loadReports()
     }
   }
 }
@@ -407,6 +410,8 @@ function apply(next: DashboardFilter) {
   if (next.from !== filter.value.from || next.to !== filter.value.to) period.value = 'custom'
   filter.value = next
   overview.value = null
+  clearReports()
+  loadedScope = ''
   void refresh()
 }
 function changePeriod(value: DashboardPeriod) {
@@ -414,6 +419,8 @@ function changePeriod(value: DashboardPeriod) {
   if (value === 'custom') return
   filter.value = { ...filter.value, from: '', to: '' }
   overview.value = null
+  clearReports()
+  loadedScope = ''
   void refresh()
 }
 
