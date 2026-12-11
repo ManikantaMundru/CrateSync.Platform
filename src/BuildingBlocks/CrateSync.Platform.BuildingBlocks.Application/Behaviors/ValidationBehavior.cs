@@ -15,15 +15,15 @@ public sealed class ValidationBehavior<TRequest, TResponse> : IPipelineBehavior<
     {
         if (!_validators.Any()) return await next();
 
-        var context = new ValidationContext<TRequest>(request);
-
-        var validationResults = await Task.WhenAll(
-            _validators.Select(x => x.ValidateAsync(context, cancellationToken)));
-
-        var failures = validationResults
-            .SelectMany(x => x.Errors)
-            .Where(x => x is not null)
-            .ToList();
+        // Validators can share scoped services (including a DbContext). Do not
+        // execute them concurrently or share a mutable ValidationContext.
+        var failures = new List<FluentValidation.Results.ValidationFailure>();
+        foreach (var validator in _validators)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var result = await validator.ValidateAsync(new ValidationContext<TRequest>(request), cancellationToken);
+            failures.AddRange(result.Errors.Where(error => error is not null));
+        }
 
         if (failures.Count == 0) return await next();
 
