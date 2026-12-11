@@ -148,6 +148,7 @@ public sealed class DashboardController(
     [HttpGet("finance")]
     public async Task<IActionResult> Finance(DateOnly? from, DateOnly? to, Guid? warehouseId,
         [FromServices] ProfitabilityReportService profitability,
+        [FromServices] IFinanceDashboardDetailsReader detailsReader,
         CancellationToken cancellationToken)
     {
         var scope = await GetScopeAsync(cancellationToken);
@@ -182,6 +183,9 @@ public sealed class DashboardController(
         FinancePayableSummary[] payables = [];
         FinanceSupplierBalance[] suppliers = [];
         var excluded = 0;
+        FinanceCashBreakdown[] cashBreakdowns = [];
+        FinanceAgeingRow[] payableAge = [];
+        FinanceInvoiceAttention[] supplierAttention = [];
 
         // Supplier costs and outgoing payments are tenant-wide. Never present
         // them as warehouse-specific figures.
@@ -190,17 +194,47 @@ public sealed class DashboardController(
             var flow = await sender.Send(new SearchCashFlowQuery(fromUtc, toUtc, PageSize: 10), cancellationToken);
             cash = flow.Summaries.Select(row => new FinanceCashSummary(row.Currency, row.Received, row.Paid)).ToArray();
             excluded = flow.ExcludedPaymentCount;
+            cashBreakdowns = (flow.Breakdowns ?? []).Select(row => new FinanceCashBreakdown(
+                row.Currency, row.Category, row.Method, row.Amount, row.Count)).ToArray();
             var invoices = await sender.Send(new SearchSupplierInvoicesQuery(null, null), cancellationToken);
-            var outstanding = invoices.Where(invoice => invoice.OutstandingAmount > 0).ToArray();
+            var outstanding = invoices.Where(invoice => (int)invoice.Status != 4 && invoice.OutstandingAmount > 0).ToArray();
             payables = outstanding.GroupBy(invoice => invoice.Currency)
                 .Select(group => new FinancePayableSummary(group.Key, group.Sum(invoice => invoice.OutstandingAmount), group.Count())).ToArray();
             suppliers = outstanding.GroupBy(invoice => new { invoice.SupplierId, invoice.Currency })
                 .Select(group => new FinanceSupplierBalance(group.Key.SupplierId, group.Key.Currency,
                     group.Sum(invoice => invoice.OutstandingAmount))).ToArray();
+            payableAge = outstanding.GroupBy(invoice => new { invoice.Currency, Bucket = InvoiceAge(invoice.InvoiceDateUtc, now) })
+                .Select(group => new FinanceAgeingRow(group.Key.Currency, group.Key.Bucket,
+                    group.Sum(invoice => invoice.OutstandingAmount), group.LongCount())).ToArray();
+            supplierAttention = outstanding.GroupBy(invoice => invoice.Currency)
+                .SelectMany(group => group.OrderBy(invoice => invoice.InvoiceDateUtc).ThenBy(invoice => invoice.Id).Take(25))
+                .Select(invoice => new FinanceInvoiceAttention(invoice.Id, invoice.InvoiceNumber,
+                    invoice.SupplierId.ToString(), invoice.Currency, invoice.OutstandingAmount, null, invoice.InvoiceDateUtc)).ToArray();
         }
 
         Response.Headers.CacheControl = "no-store";
-        return Ok(new DashboardFinance(now, summaries, breakdowns, cash, payables, suppliers, excluded, !warehouseId.HasValue));
+        var details = await detailsReader.GetAsync(scope.TenantId, warehouseId, now,
+            suppliers.Select(row => row.SupplierId).Distinct().ToArray(),
+            lines.Where(line => line.Sale.ShipmentId.HasValue).Select(line => line.Sale.ShipmentId!.Value).Distinct().ToArray(),
+            cancellationToken);
+        var supplierNames = details.SupplierNames.ToDictionary(row => row.Id.ToString(), row => row.Name);
+        details = details with
+        {
+            PayableInvoiceAge = payableAge,
+            SupplierInvoices = supplierAttention.Select(invoice => invoice with
+            {
+                PartnerName = supplierNames.GetValueOrDefault(invoice.PartnerName, invoice.PartnerName)
+            }).ToArray()
+        };
+        return Ok(new DashboardFinance(now, summaries, breakdowns, cash, payables, suppliers, excluded,
+            !warehouseId.HasValue, details, cashBreakdowns));
+    }
+
+    public static string InvoiceAge(DateTimeOffset invoiceDate, DateTimeOffset asOf)
+    {
+        var days = (asOf - invoiceDate).TotalDays;
+        return days < 0 ? "Future invoice date" : days <= 30 ? "0–30 days" :
+            days <= 60 ? "31–60 days" : days <= 90 ? "61–90 days" : "Over 90 days";
     }
 
     private async Task<IReadOnlyList<Guid>> GetAdministeredWarehousesAsync(DashboardScope scope,

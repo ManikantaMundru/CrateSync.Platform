@@ -42,8 +42,10 @@ public sealed record CashFlowResponse(
     int TotalCount,
     int Page,
     int PageSize,
-    int ExcludedPaymentCount
+    int ExcludedPaymentCount,
+    IReadOnlyCollection<CashFlowBreakdown>? Breakdowns = null
 );
+public sealed record CashFlowBreakdown(string Currency, string Category, string Method, decimal Amount, int Count);
 public interface ICashFlowReadService
 {
     Task<CashFlowResponse> SearchAsync(Guid tenantId, SearchCashFlowQuery query, CancellationToken cancellationToken);

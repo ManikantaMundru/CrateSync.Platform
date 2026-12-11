@@ -32,6 +32,7 @@ internal sealed class CashFlowReadService(ISqlConnectionFactory connectionFactor
                         p.Reference,
                         p.Method,
                         p.Notes,
+                        CAST('Customer receipt' AS varchar(20)) AS Category,
                         CASE
                             WHEN i.Status IN (1, 2, 3)
                             AND p.Amount > 0
@@ -62,6 +63,7 @@ internal sealed class CashFlowReadService(ISqlConnectionFactory connectionFactor
                         p.Reference,
                         p.Method,
                         p.Notes,
+                        'Supplier payment',
                         CASE
                             WHEN i.Status IN (1, 2, 3)
                             AND p.Amount > 0
@@ -92,6 +94,7 @@ internal sealed class CashFlowReadService(ISqlConnectionFactory connectionFactor
                         r.Reference,
                         r.Method,
                         r.Notes,
+                        'Customer refund',
                         CASE WHEN i.Status IN (1, 2, 3)
                             AND r.Amount > 0 AND r.Currency = i.Currency THEN 1 ELSE 0 END
                     FROM finance.CustomerRefunds r
@@ -227,6 +230,12 @@ internal sealed class CashFlowReadService(ISqlConnectionFactory connectionFactor
             WHERE
                 IsValid = 0;
 
+            SELECT Currency, Category, COALESCE(NULLIF(Method, ''), 'Not recorded') AS Method,
+                CAST(SUM(Amount) AS decimal(28,2)) AS Amount, COUNT(*) AS Count
+            FROM #CashFlow WHERE IsValid = 1
+            GROUP BY Currency, Category, COALESCE(NULLIF(Method, ''), 'Not recorded')
+            ORDER BY Currency, Category, Method;
+
             DROP TABLE #CashFlow;
             """;
 
@@ -241,6 +250,7 @@ internal sealed class CashFlowReadService(ISqlConnectionFactory connectionFactor
         var transactions = (await result.ReadAsync<CashFlowTransaction>()).AsList();
         var total = await result.ReadSingleAsync<int>();
         var excluded = await result.ReadSingleAsync<int>();
-        return new(summaries, days, transactions, total, query.Page, query.PageSize, excluded);
+        var breakdowns = (await result.ReadAsync<CashFlowBreakdown>()).AsList();
+        return new(summaries, days, transactions, total, query.Page, query.PageSize, excluded, breakdowns);
     }
 }
