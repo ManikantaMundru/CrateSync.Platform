@@ -1,13 +1,11 @@
 <script setup lang="ts">
 import { onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { apiFetch } from '@/services/api'
 import { useTenantSettingsStore } from '@/stores/tenantSettings'
 import {
   terminologyDefaults,
   resolveTerminology,
   type TerminologyKey,
-  type TerminologyOverrides,
 } from '@/services/terminology'
 
 const route = useRoute()
@@ -37,7 +35,7 @@ async function load() {
   reset()
 
   try {
-    const result = await apiFetch<TerminologyOverrides>('/api/tenant/settings/terminology')
+    const result = (await store.getSettings(String(route.params.tenantId))).terminology
     if (request !== version)
       return
 
@@ -68,22 +66,12 @@ async function save() {
     const labels = Object.fromEntries(
       keys.map(key => [key, form[key]?.trim() || null]),
     )
-    await apiFetch<void>('/api/tenant/settings/terminology', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(labels),
-    })
+    await store.patch(tenantId, { terminology: labels })
 
     if (request !== version)
       return
 
     success.value = 'Terminology saved.'
-    try {
-      await store.load(tenantId, true)
-    } catch {
-      if (request === version)
-        error.value = 'Saved, but navigation could not refresh. Reload the page.'
-    }
   } catch (exception) {
     if (request === version)
       error.value = exception instanceof Error ? exception.message : 'Unable to save terminology.'

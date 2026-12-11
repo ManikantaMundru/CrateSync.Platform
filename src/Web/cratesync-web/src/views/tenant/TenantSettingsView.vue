@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { apiFetch } from '@/services/api'
 import { useTenantSettingsStore } from '@/stores/tenantSettings'
 import { useAuthStore } from '@/stores/auth'
 import FinanceSettingsPanel from './FinanceSettingsPanel.vue'
@@ -25,8 +24,6 @@ const fields = [
 ] as const
 
 type Field = typeof fields[number]['key']
-type Settings = Record<Field, string | null> & { name: string; logoUrl: string | null }
-const legacyLogoUrl = ref<string | null>(null)
 
 const form = reactive<Record<Field, string>>({
   legalName: '',
@@ -55,12 +52,12 @@ async function load() {
   success.value = ''
 
   try {
-    const settings = await apiFetch<Settings>('/api/tenant/settings')
+    const settings = (await settingsStore.getSettings(String(route.params.tenantId))).company
+    if (!settings) throw new Error('Company settings are not available.')
     if (version !== requestVersion)
       return
 
     organisationName.value = settings.name
-    legacyLogoUrl.value = settings.logoUrl
     for (const field of fields)
       form[field.key] = settings[field.key] ?? ''
 
@@ -88,15 +85,10 @@ async function save() {
       fields.map(field => [field.key, form[field.key].trim() || null]),
     )
 
-    await apiFetch<void>('/api/tenant/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...payload, logoUrl: legacyLogoUrl.value }),
-    })
+    await settingsStore.patch(String(route.params.tenantId), { company: payload })
 
     if (version === requestVersion) {
       success.value = 'Company settings saved.'
-      void settingsStore.load(String(route.params.tenantId), true).catch(() => {})
     }
   } catch (exception) {
     if (version === requestVersion)
