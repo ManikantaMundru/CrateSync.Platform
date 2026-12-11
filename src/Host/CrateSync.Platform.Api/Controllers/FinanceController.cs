@@ -1,3 +1,4 @@
+using CrateSync.Platform.Api.Orchestration;
 using CrateSync.Platform.Finance.Application.Receivables.IssueCreditNote;
 using CrateSync.Platform.Finance.Application.Receivables.RecordCustomerRefund;
 using CrateSync.Platform.Finance.Application.Credit;
@@ -108,30 +109,10 @@ public sealed class FinanceController(
             return BadRequest(new { title = "Select a valid reporting period of at most 366 days." });
         if (dateBasis is not ("Sales" or "Payments"))
             return BadRequest(new { title = "Invalid date basis." });
-        var sales = await sender.Send(
+        var reportService = HttpContext.RequestServices.GetRequiredService<ProfitabilityReportService>();
+        var lines = await reportService.GetAsync(
             new SearchProfitabilityQuery(fromUtc, toUtc, warehouseId, customerId, dateBasis),
-            cancellationToken
-        );
-        var costs = new Dictionary<Guid, ShipmentCostingResponse?>();
-        var lines = new List<ProfitabilityLine>();
-        foreach (var sale in sales)
-        {
-            if (!sale.ShipmentId.HasValue)
-            {
-                lines.Add(ProfitabilityCalculator.Calculate(sale, null, null, "Original shipment batch could not be verified."));
-                continue;
-            }
-            var shipmentId = sale.ShipmentId.Value;
-            if (!costs.TryGetValue(shipmentId, out var costing))
-            {
-                var result = await sender.Send(new GetShipmentCostingQuery(shipmentId), cancellationToken);
-                costing = result.IsFailure ? null : result.Value;
-                costs[shipmentId] = costing;
-            }
-            var cost = costing?.Lines.SingleOrDefault(x => x.LineId == sale.BatchId);
-            lines.Add(ProfitabilityCalculator.Calculate(sale, cost?.EffectiveCostPerAcceptedPackage, costing?.Currency,
-                costing?.IsComplete == true ? null : "Shipment costing is incomplete or unavailable."));
-        }
+            cancellationToken);
         return Ok(lines);
     }
 

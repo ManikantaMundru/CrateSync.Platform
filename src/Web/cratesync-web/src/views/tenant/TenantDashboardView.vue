@@ -8,9 +8,10 @@ import DashboardReportPanel from '@/components/dashboard/DashboardReportPanel.vu
 import DashboardFilters from '@/components/dashboard/DashboardFilters.vue'
 import OperationsDashboard from '@/components/dashboard/OperationsDashboard.vue'
 import WarehouseDashboard from '@/components/dashboard/WarehouseDashboard.vue'
+import FinanceDashboard from '@/components/dashboard/FinanceDashboard.vue'
 import {
-  getDashboardCapabilities, getDashboardOverview, getDashboardOperations, getWarehouseDashboard, formatDashboardMoney,
-  type DashboardCapabilities, type DashboardFilter, type DashboardOverview, type DashboardOperations, type WarehouseDashboardData,
+  getDashboardCapabilities, getDashboardOverview, getDashboardOperations, getWarehouseDashboard, getFinanceDashboard, formatDashboardMoney,
+  type DashboardCapabilities, type DashboardFilter, type DashboardOverview, type DashboardOperations, type WarehouseDashboardData, type FinanceDashboardData,
 } from '@/services/dashboard'
 
 const auth = useAuthStore()
@@ -21,6 +22,8 @@ const operations = ref<DashboardOperations | null>(null)
 const operationsError = ref('')
 const warehouseData = ref<WarehouseDashboardData | null>(null)
 const warehouseError = ref('')
+const financeData = ref<FinanceDashboardData | null>(null)
+const financeError = ref('')
 const filter = ref<DashboardFilter>({ from: '', to: '', warehouseId: '' })
 const currency = ref('')
 const primaryReport = ref('')
@@ -40,11 +43,28 @@ const title = computed(() => {
 })
 const availableCurrencies = computed(() => [...new Set([
   ...(overview.value?.currencies.map(row => row.currency) ?? []),
+  ...(financeData.value?.profitability.map(row => row.currency) ?? []),
+  ...(financeData.value?.cashFlow.map(row => row.currency) ?? []),
+  ...(financeData.value?.payables.map(row => row.currency) ?? []),
   ...(warehouseData.value?.paymentMethods.map(row => row.currency) ?? []),
   ...(warehouseData.value?.outstandingInvoices.map(row => row.currency) ?? []),
 ])].sort())
 const reportOptions = computed(() => {
   const options: { value: string; label: string }[] = []
+  if (capabilities.value?.canViewFinancialPerformance) {
+    options.push({ value: 'finance-profitability', label: 'Profitability' },
+      { value: 'finance-revenue', label: 'Net revenue' },
+      { value: 'finance-profit-collection', label: 'Profit by collection status' })
+    for (const dimension of ['product', 'warehouse', 'customer', 'shipment']) {
+      options.push({ value: 'finance-profit-' + dimension, label: 'Gross profit by ' + dimension },
+        { value: 'finance-revenue-' + dimension, label: 'Revenue by ' + dimension })
+    }
+    if (!filter.value.warehouseId) {
+      options.push({ value: 'finance-cash', label: 'Cash movement' },
+        { value: 'finance-payables', label: 'Supplier payables' },
+        { value: 'finance-suppliers', label: 'Outstanding by supplier' })
+    }
+  }
   if (capabilities.value?.canViewOperations) {
     options.push({ value: 'trend', label: 'Sales & collections trend' },
       { value: 'warehouse-sales', label: 'Sales by warehouse' },
@@ -76,6 +96,9 @@ const reportOptions = computed(() => {
 })
 const showBreakdown = ref(true)
 const relatedReports: Record<string, string[]> = {
+  'finance-profitability': ['finance-profit-product', 'finance-profit-warehouse', 'finance-profit-customer', 'finance-profit-shipment', 'finance-profit-collection'],
+  'finance-revenue': ['finance-revenue-product', 'finance-revenue-warehouse', 'finance-revenue-customer', 'finance-revenue-shipment'],
+  'finance-payables': ['finance-suppliers'],
   trend: ['warehouse-sales', 'warehouse-collections', 'products', 'customers', 'payment-methods'],
   'warehouse-sales': ['products', 'customers'],
   'warehouse-collections': ['payment-methods'],
@@ -111,6 +134,7 @@ function openMetric(report: string) {
 }
 const operationReports = ['trend', 'warehouse-sales', 'warehouse-collections', 'products', 'customers', 'logistics']
 const warehouseReports = ['payment-methods', 'stock-age', 'outstanding-invoices', 'old-stock', 'deliveries', 'warehouse-summary']
+const financialSummary = computed(() => financeData.value?.profitability.find(row => row.currency === currency.value))
 const money = computed(() => overview.value?.currencies.find(row => row.currency === currency.value))
 const format = (amount: number) => formatDashboardMoney(amount, currency.value)
 const orders = computed(() => overview.value ? [
@@ -136,6 +160,8 @@ async function refresh(reset = false) {
   operationsError.value = ''
   warehouseData.value = null
   warehouseError.value = ''
+  financeData.value = null
+  financeError.value = ''
   if (!reset && filter.value.from && filter.value.to && filter.value.from > filter.value.to) {
     generation++
     request?.abort()
@@ -180,6 +206,15 @@ async function refresh(reset = false) {
       } catch (exception) {
         if (isCurrent() && !controller.signal.aborted)
           warehouseError.value = exception instanceof Error ? exception.message : 'Unable to load warehouse operations.'
+      }
+    }
+    if (access.canViewFinancialPerformance && isCurrent()) {
+      try {
+        const data = await getFinanceDashboard(filter.value, controller.signal)
+        if (isCurrent()) financeData.value = data
+      } catch (exception) {
+        if (isCurrent() && !controller.signal.aborted)
+          financeError.value = exception instanceof Error ? exception.message : 'Unable to load financial performance.'
       }
     }
     if (isCurrent() && !availableCurrencies.value.includes(currency.value)) {
@@ -274,6 +309,15 @@ onBeforeUnmount(() => {
           <DashboardMetricCard :interactive="reportOptions.some(option => option.value === ('receivables'))" @activate="openMetric('receivables')" label="Outstanding" :value="format(money.outstanding)" description="Current balance" />
           <DashboardMetricCard :interactive="reportOptions.some(option => option.value === ('receivables'))" @activate="openMetric('receivables')" label="Overdue" :value="format(money.overdue)" description="Current past-due balance" />
         </template>
+        <template v-if="financialSummary && capabilities?.canViewFinancialPerformance">
+          <DashboardMetricCard interactive @activate="openMetric('finance-revenue')" label="Net revenue"
+            :value="format(financialSummary.netRevenue)" description="Fulfilment period" />
+          <DashboardMetricCard interactive @activate="openMetric('finance-profitability')" label="Gross profit"
+            :value="financialSummary.grossProfit === null ? 'Incomplete' : format(financialSummary.grossProfit)"
+            description="Requires complete costs and reconciliation" />
+          <DashboardMetricCard interactive @activate="openMetric('finance-profitability')" label="Gross margin"
+            :value="financialSummary.marginPercent === null ? '—' : financialSummary.marginPercent.toFixed(2) + '%'" />
+        </template>
       </div>
       <div class="dashboard-reports" :class="{ 'with-breakdown': breakdownVisible }">
         <DashboardReportPanel label="Report" :model-value="primaryReport"
@@ -286,7 +330,9 @@ onBeforeUnmount(() => {
             </button>
           </template>
           <template #default="{ report }">
-            <OperationsDashboard v-if="operationReports.includes(report) && operations && tenant && capabilities"
+            <FinanceDashboard v-if="report.startsWith('finance-') && financeData && tenant && capabilities?.canViewFinancialPerformance"
+              :report="report" :data="financeData" :currency="currency" :tenant-id="tenant.tenantId" />
+            <OperationsDashboard v-else-if="operationReports.includes(report) && operations && tenant && capabilities"
               :report="report" :data="operations" :currency="currency" :from="overview.from" :to="overview.to"
               :tenant-id="tenant.tenantId" :time-zone="capabilities.timeZone" />
             <WarehouseDashboard v-else-if="warehouseReports.includes(report) && warehouseData && tenant && capabilities"
@@ -309,7 +355,7 @@ onBeforeUnmount(() => {
               <DashboardBarTable :rows="stock" />
             </DashboardWidget>
             <p v-else class="small text-body-secondary" role="status">
-              {{ busy ? 'Loading report…' : (operationReports.includes(report) ? operationsError : warehouseError) || 'No report data available.' }}
+              {{ busy ? 'Loading report…' : (report.startsWith('finance-') ? financeError : operationReports.includes(report) ? operationsError : warehouseError) || 'No report data available.' }}
             </p>
           </template>
         </DashboardReportPanel>
@@ -317,7 +363,9 @@ onBeforeUnmount(() => {
           id="dashboard-breakdown" label="Break down by" v-model="breakdownReport"
           :options="breakdownOptions">
           <template #default="{ report }">
-            <OperationsDashboard v-if="operationReports.includes(report) && operations && tenant && capabilities"
+            <FinanceDashboard v-if="report.startsWith('finance-') && financeData && tenant && capabilities?.canViewFinancialPerformance"
+              :report="report" :data="financeData" :currency="currency" :tenant-id="tenant.tenantId" />
+            <OperationsDashboard v-else-if="operationReports.includes(report) && operations && tenant && capabilities"
               :report="report" :data="operations" :currency="currency" :from="overview.from" :to="overview.to"
               :tenant-id="tenant.tenantId" :time-zone="capabilities.timeZone" />
             <WarehouseDashboard v-else-if="warehouseReports.includes(report) && warehouseData && tenant && capabilities"
@@ -340,7 +388,7 @@ onBeforeUnmount(() => {
               <DashboardBarTable :rows="stock" />
             </DashboardWidget>
             <p v-else class="small text-body-secondary" role="status">
-              {{ busy ? 'Loading report…' : (operationReports.includes(report) ? operationsError : warehouseError) || 'No report data available.' }}
+              {{ busy ? 'Loading report…' : (report.startsWith('finance-') ? financeError : operationReports.includes(report) ? operationsError : warehouseError) || 'No report data available.' }}
             </p>
           </template>
         </DashboardReportPanel>

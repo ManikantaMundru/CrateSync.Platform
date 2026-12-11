@@ -136,3 +136,38 @@ export function getWarehouseDashboard(filter: DashboardFilter, signal: AbortSign
   if (filter.warehouseId) query.set('warehouseId', filter.warehouseId)
   return apiFetch<WarehouseDashboardData>('/api/dashboard/warehouse-operations?' + query, { signal })
 }
+
+export interface FinanceProfitSummary {
+  currency: string
+  netRevenue: number
+  costedRevenue: number
+  knownCostOfGoods: number
+  knownGrossProfit: number
+  grossProfit: number | null
+  marginPercent: number | null
+  collectedGrossProfit: number
+  pendingCollectionProfit: number
+  unclassifiedProfit: number
+  lineCount: number
+  uncostedLines: number
+  unreconciledLines: number
+}
+
+export interface FinanceDashboardData {
+  asOfUtc: string
+  profitability: FinanceProfitSummary[]
+  breakdowns: { dimension: string; key: string; name: string; summary: FinanceProfitSummary }[]
+  cashFlow: { currency: string; received: number; paid: number; netMovement: number }[]
+  payables: { currency: string; outstanding: number; invoiceCount: number }[]
+  suppliers: { supplierId: string; currency: string; outstanding: number }[]
+  excludedCashPayments: number
+  includesTenantWideFinance: boolean
+}
+
+export function getFinanceDashboard(filter: DashboardFilter, signal: AbortSignal) {
+  const query = new URLSearchParams()
+  if (filter.from) query.set('from', filter.from)
+  if (filter.to) query.set('to', filter.to)
+  if (filter.warehouseId) query.set('warehouseId', filter.warehouseId)
+  return apiFetch<FinanceDashboardData>('/api/dashboard/finance?' + query, { signal })
+}
