@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import {
+  dashboardDisplayModeKey, preferenceKey, readPreferences, savePreferences, removePreferences, relativeDates,
+  type DashboardDisplayMode, type DashboardPeriod, type DashboardPreferences,
+} from '@/services/dashboardPreferences'
 import { useAuthStore } from '@/stores/auth'
 import DashboardMetricCard from '@/components/dashboard/DashboardMetricCard.vue'
 import DashboardWidget from '@/components/dashboard/DashboardWidget.vue'
@@ -30,6 +34,15 @@ const filter = ref<DashboardFilter>({ from: '', to: '', warehouseId: '' })
 const currency = ref('')
 const primaryReport = ref('')
 const breakdownReport = ref('')
+const displayMode = ref<DashboardDisplayMode>('chart')
+provide(dashboardDisplayModeKey, displayMode)
+const period = ref<DashboardPeriod>('month')
+const preferenceMessage = ref('')
+const preferenceError = ref(false)
+const hasSavedPreferences = ref(false)
+const storageKey = computed(() => auth.me?.userId && tenant.value && auth.isAuthenticated
+  ? preferenceKey(auth.me.userId, tenant.value.tenantId, tenant.value.accessMode) : '')
+let pendingPreferences: DashboardPreferences | null = null
 const busy = ref(false)
 const error = ref('')
 let request: AbortController | null = null
@@ -204,6 +217,33 @@ async function refresh(reset = false) {
     const access = await getDashboardCapabilities(controller.signal)
     if (!isCurrent()) return
     capabilities.value = access
+    if (pendingPreferences) {
+      const saved = pendingPreferences
+      pendingPreferences = null
+      filter.value = {
+        from: saved.period === 'custom' ? saved.from : '',
+        to: saved.period === 'custom' ? saved.to : '',
+        warehouseId: access.warehouses.some(warehouse => warehouse.id === saved.warehouseId) ? saved.warehouseId : '',
+      }
+      period.value = saved.period
+      currency.value = saved.currency
+      displayMode.value = saved.displayMode
+      showBreakdown.value = saved.showBreakdown
+      primaryReport.value = reportOptions.value.some(option => option.value === saved.report)
+        ? saved.report : reportOptions.value[0]?.value ?? ''
+      breakdownReport.value = breakdownOptions.value.some(option => option.value === saved.breakdown)
+        ? saved.breakdown : breakdownOptions.value[0]?.value ?? ''
+    }
+    if (period.value !== 'custom') {
+      // Re-evaluate relative dates on each refresh, including after midnight.
+      // Fall back to the API's current-month default for an unsupported browser zone.
+      try {
+        filter.value = { ...filter.value, ...relativeDates(period.value, access.timeZone) }
+      } catch {
+        period.value = 'month'
+        filter.value = { ...filter.value, from: '', to: '' }
+      }
+    }
     // A membership change must never leave previously authorized amounts visible.
     overview.value = null
     if (filter.value.warehouseId && !access.warehouses.some(w => w.id === filter.value.warehouseId))
@@ -261,16 +301,78 @@ async function refresh(reset = false) {
 }
 
 function apply(next: DashboardFilter) {
+  if (next.from !== filter.value.from || next.to !== filter.value.to) period.value = 'custom'
   filter.value = next
   overview.value = null
   void refresh()
 }
+function changePeriod(value: DashboardPeriod) {
+  period.value = value
+  if (value === 'custom') return
+  filter.value = { ...filter.value, from: '', to: '' }
+  overview.value = null
+  void refresh()
+}
+
+function saveDefault() {
+  if (!storageKey.value || !overview.value || busy.value) return
+  const report = reportOptions.value.some(option => option.value === primaryReport.value)
+    ? primaryReport.value : reportOptions.value[0]?.value ?? ''
+  if (!report) return
+  try {
+    savePreferences(storageKey.value, {
+      version: 1, report, breakdown: breakdownReport.value, showBreakdown: showBreakdown.value,
+      warehouseId: filter.value.warehouseId, currency: currency.value, period: period.value,
+      from: period.value === 'custom' ? filter.value.from : '',
+      to: period.value === 'custom' ? filter.value.to : '',
+      displayMode: displayMode.value,
+    })
+    hasSavedPreferences.value = true
+    preferenceError.value = false
+    preferenceMessage.value = 'Default dashboard saved on this browser.'
+  } catch {
+    preferenceError.value = true
+    preferenceMessage.value = 'Could not save preferences. Browser storage may be unavailable.'
+  }
+}
+
+function resetDefault() {
+  if (!storageKey.value || busy.value) return
+  try {
+    removePreferences(storageKey.value)
+  } catch {
+    preferenceError.value = true
+    preferenceMessage.value = 'Could not remove saved preferences.'
+    return
+  }
+  hasSavedPreferences.value = false
+  preferenceError.value = false
+  preferenceMessage.value = 'Default dashboard restored.'
+  period.value = 'month'
+  displayMode.value = 'chart'
+  showBreakdown.value = true
+  filter.value = { from: '', to: '', warehouseId: '' }
+  currency.value = ''
+  primaryReport.value = ''
+  breakdownReport.value = ''
+  overview.value = null
+  void refresh(true)
+}
+
 function refreshVisible() {
   if (document.visibilityState === 'visible' && !busy.value) void refresh()
 }
-watch(() => [tenant.value?.tenantId, auth.isAuthenticated], () => {
+watch(storageKey, key => {
   generation++
   request?.abort()
+  pendingPreferences = key ? readPreferences(key) : null
+  hasSavedPreferences.value = pendingPreferences !== null
+  preferenceMessage.value = ''
+  preferenceError.value = false
+  displayMode.value = 'chart'
+  period.value = 'month'
+  financeData.value = null
+  financeError.value = ''
   capabilities.value = null
   overview.value = null
   operations.value = null
@@ -284,7 +386,7 @@ watch(() => [tenant.value?.tenantId, auth.isAuthenticated], () => {
   filter.value = { from: '', to: '', warehouseId: '' }
   busy.value = false
   error.value = ''
-  void refresh(true)
+  if (key) void refresh(true)
 }, { immediate: true, flush: 'sync' })
 onMounted(() => {
   timer = setInterval(refreshVisible, 60_000)
@@ -314,6 +416,34 @@ onBeforeUnmount(() => {
         </select>
       </label>
     </header>
+    <div v-if="capabilities" class="dashboard-preferences">
+      <label class="d-flex align-items-center gap-2 small">
+        <span>Period</span>
+        <select class="form-select form-select-sm w-auto" :value="period" :disabled="busy"
+          @change="changePeriod(($event.target as HTMLSelectElement).value as DashboardPeriod)">
+          <option value="month">This month</option>
+          <option value="today">Today</option>
+          <option value="last7">Last 7 days</option>
+          <option value="last30">Last 30 days</option>
+          <option value="custom">Custom dates</option>
+        </select>
+      </label>
+      <label class="d-flex align-items-center gap-2 small">
+        <span>Display</span>
+        <select v-model="displayMode" class="form-select form-select-sm w-auto">
+          <option value="chart">Chart</option>
+          <option value="table">Table</option>
+        </select>
+      </label>
+      <div class="d-flex flex-wrap gap-2 ms-sm-auto">
+        <button type="button" class="btn btn-sm btn-outline-primary" :disabled="busy || !overview || !storageKey"
+          @click="saveDefault">Save as default</button>
+        <button v-if="hasSavedPreferences" type="button" class="btn btn-sm btn-outline-secondary"
+          :disabled="busy" @click="resetDefault">Reset default</button>
+      </div>
+      <small v-if="preferenceMessage" role="status" class="w-100"
+        :class="preferenceError ? 'text-danger' : 'text-body-secondary'">{{ preferenceMessage }}</small>
+    </div>
     <div v-if="error" class="alert alert-danger mb-0" role="alert">{{ error }}
       <button class="btn btn-sm btn-outline-danger ms-2" @click="refresh()">Retry</button>
     </div>
@@ -446,6 +576,13 @@ onBeforeUnmount(() => {
 .dashboard-reports { display: grid; grid-template-columns: minmax(0, 1fr); gap: .65rem; align-items: start; }
 .dashboard-reports.with-breakdown { grid-template-columns: minmax(0, 13fr) minmax(0, 7fr); align-items: stretch; }
 .currency-filter { flex: 0 0 auto; }
+.dashboard-preferences {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .55rem;
+  padding: .4rem .65rem;
+}
 @media (max-width: 991px) {
   .dashboard-reports, .dashboard-reports.with-breakdown { grid-template-columns: minmax(0, 1fr); }
 }
