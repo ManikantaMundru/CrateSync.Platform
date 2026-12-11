@@ -39,7 +39,9 @@ public sealed class DashboardController(
         var zone = ResolveZone(preferences?.TimeZone);
         var warehouses = await readService.GetWarehousesAsync(scope, cancellationToken);
         var canCollect = await CanViewCollectionsAsync(scope, cancellationToken);
-        var canViewFinance = await accessService.HasPermissionAsync(TenantPermission.ViewMargins, cancellationToken);
+        var canViewFinance = scope.TenantWide &&
+            await accessService.HasPermissionAsync(TenantPermission.ViewMargins, cancellationToken) &&
+            await accessService.HasPermissionAsync(TenantPermission.ViewCosts, cancellationToken);
         Response.Headers.CacheControl = "no-store";
         return Ok(new DashboardCapabilities(scope.TenantWide, canCollect, canViewFinance,
             warehouses, zone.Id, preferences?.BaseCurrency, await CanViewOperationsAsync(scope, cancellationToken),
