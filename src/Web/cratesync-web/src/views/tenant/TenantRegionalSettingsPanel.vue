@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { apiFetch } from '@/services/api'
 import { useTenantSettingsStore } from '@/stores/tenantSettings'
 
 const route = useRoute()
@@ -37,7 +36,7 @@ async function load() {
   error.value = ''
   success.value = ''
   try {
-    const result = await apiFetch<Record<Field, string | null>>('/api/tenant/settings/regional')
+    const result = (await store.getSettings(String(route.params.tenantId))).regional
     if (request !== version)
       return
 
@@ -63,17 +62,12 @@ async function save() {
   error.value = ''
   success.value = ''
   try {
-    await apiFetch<void>('/api/tenant/settings/regional', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(Object.fromEntries(
-        fields.map(field => [field.key, form[field.key].trim() || null]),
-      )),
+    await store.patch(String(route.params.tenantId), {
+      regional: Object.fromEntries(fields.map(field => [field.key, form[field.key].trim() || null])),
     })
 
     if (request === version) {
       success.value = 'Regional settings saved.'
-      void store.load(String(route.params.tenantId), true).catch(() => {})
     }
   } catch (exception) {
     if (request === version)

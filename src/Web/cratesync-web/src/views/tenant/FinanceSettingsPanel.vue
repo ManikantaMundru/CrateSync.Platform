@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { apiFetch } from '@/services/api'
+import { useTenantSettingsStore } from '@/stores/tenantSettings'
 import type { FinanceSettings } from '@/services/financeSettings'
 
 const route = useRoute()
+const store = useTenantSettingsStore()
 const form = ref<FinanceSettings | null>(null)
 const loading = ref(false)
 const saving = ref(false)
@@ -30,9 +31,10 @@ async function load() {
   error.value = ''
   success.value = ''
   try {
-    const result = await apiFetch<FinanceSettings>('/api/finance/settings')
+    const result = (await store.getSettings(String(route.params.tenantId))).finance
+    if (!result) throw new Error('Finance settings are not available.')
     if (request === version)
-      form.value = result
+      form.value = { ...result }
   } catch (exception) {
     if (request === version)
       error.value = exception instanceof Error ? exception.message : 'Unable to load finance settings.'
@@ -60,11 +62,7 @@ async function save() {
       defaultPaymentTermsDays: optionalNumber(form.value.defaultPaymentTermsDays),
       defaultTaxRate: optionalNumber(form.value.defaultTaxRate),
     }
-    await apiFetch<void>('/api/finance/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    })
+    await store.patch(String(route.params.tenantId), { finance: payload })
     if (request === version)
       success.value = 'Finance settings saved.'
   } catch (exception) {
