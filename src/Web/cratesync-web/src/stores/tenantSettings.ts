@@ -30,6 +30,7 @@ export const useTenantSettingsStore = defineStore('tenantSettings', () => {
     settings.value = null
     pending = null
     pendingTenant = ''
+    pendingPreferences = null
   }
 
   function isCurrent(tenantId: string) {
@@ -65,8 +66,21 @@ export const useTenantSettingsStore = defineStore('tenantSettings', () => {
     return promise
   }
 
+  // Application startup needs only safe display preferences, not company or finance data.
+  let pendingPreferences: Promise<void> | null = null
   async function load(tenantId: string, force = false) {
-    await getSettings(tenantId, force)
+    if (!isCurrent(tenantId)) return
+    if (!force && preferences.value?.tenantId.toLowerCase() === tenantId.toLowerCase()) return
+    if (!force && pendingPreferences) return pendingPreferences
+    const request = version
+    const promise = apiFetch<TenantPreferences>('/api/tenant/preferences').then(result => {
+      if (request === version && isCurrent(tenantId) && result.tenantId.toLowerCase() === tenantId.toLowerCase())
+        preferences.value = result
+    }).finally(() => {
+      if (pendingPreferences === promise) pendingPreferences = null
+    })
+    pendingPreferences = promise
+    return promise
   }
 
   async function patch(tenantId: string, changes: TenantSettingsPatch) {
