@@ -1,3 +1,7 @@
+using CrateSync.Platform.Api.Orchestration;
+using CrateSync.Platform.Finance.Application.Profitability;
+using CrateSync.Platform.Finance.Application.CashFlow;
+using CrateSync.Platform.Finance.Application.Payables.SearchSupplierInvoices;
 using CrateSync.Platform.Api.Authorization;
 using CrateSync.Platform.BuildingBlocks.Application;
 using CrateSync.Platform.Dashboard.Application.Abstractions;
@@ -137,6 +141,64 @@ public sealed class DashboardController(
 
         Response.Headers.CacheControl = "no-store";
         return Ok(await sender.Send(new GetWarehouseOperationsQuery(restricted, fromUtc, toUtc, now), cancellationToken));
+    }
+
+    [HttpGet("finance")]
+    public async Task<IActionResult> Finance(DateOnly? from, DateOnly? to, Guid? warehouseId,
+        [FromServices] ProfitabilityReportService profitability,
+        CancellationToken cancellationToken)
+    {
+        var scope = await GetScopeAsync(cancellationToken);
+        if (scope is null || !scope.TenantWide ||
+            !await accessService.HasPermissionAsync(TenantPermission.ViewMargins, cancellationToken) ||
+            !await accessService.HasPermissionAsync(TenantPermission.ViewCosts, cancellationToken))
+            return Forbid();
+
+        if (warehouseId.HasValue)
+        {
+            var warehouses = await readService.GetWarehousesAsync(scope, cancellationToken);
+            if (!warehouses.Any(warehouse => warehouse.Id == warehouseId.Value))
+                return Forbid();
+        }
+
+        var preferences = await settings.GetAsync(scope.TenantId, cancellationToken);
+        var zone = ResolveZone(preferences?.TimeZone);
+        var now = clock.GetUtcNow();
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
+        var end = to ?? today;
+        var start = from ?? new DateOnly(end.Year, end.Month, 1);
+        if (start.Year < 2000 || end > today || end < start || end.DayNumber - start.DayNumber > 365)
+            return BadRequest(new { title = "Choose a valid date range of at most 366 days ending today or earlier." });
+        if (!TryBoundary(start, zone, out var fromUtc) || !TryBoundary(end.AddDays(1), zone, out var toUtc))
+            return BadRequest(new { title = "Date range has an invalid local time boundary." });
+
+        var lines = await profitability.GetAsync(new SearchProfitabilityQuery(fromUtc, toUtc, warehouseId, null), cancellationToken);
+        var summaries = lines.Where(line => line.CollectionStatus != "Void").GroupBy(line => line.Sale.Currency)
+            .Select(group => FinanceDashboardAggregator.Summarize(group.Key, group)).OrderBy(row => row.Currency).ToArray();
+        var breakdowns = FinanceDashboardAggregator.BreakDown(lines);
+        FinanceCashSummary[] cash = [];
+        FinancePayableSummary[] payables = [];
+        FinanceSupplierBalance[] suppliers = [];
+        var excluded = 0;
+
+        // Supplier costs and outgoing payments are tenant-wide. Never present
+        // them as warehouse-specific figures.
+        if (!warehouseId.HasValue)
+        {
+            var flow = await sender.Send(new SearchCashFlowQuery(fromUtc, toUtc, PageSize: 10), cancellationToken);
+            cash = flow.Summaries.Select(row => new FinanceCashSummary(row.Currency, row.Received, row.Paid)).ToArray();
+            excluded = flow.ExcludedPaymentCount;
+            var invoices = await sender.Send(new SearchSupplierInvoicesQuery(null, null), cancellationToken);
+            var outstanding = invoices.Where(invoice => invoice.OutstandingAmount > 0).ToArray();
+            payables = outstanding.GroupBy(invoice => invoice.Currency)
+                .Select(group => new FinancePayableSummary(group.Key, group.Sum(invoice => invoice.OutstandingAmount), group.Count())).ToArray();
+            suppliers = outstanding.GroupBy(invoice => new { invoice.SupplierId, invoice.Currency })
+                .Select(group => new FinanceSupplierBalance(group.Key.SupplierId, group.Key.Currency,
+                    group.Sum(invoice => invoice.OutstandingAmount))).ToArray();
+        }
+
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new DashboardFinance(now, summaries, breakdowns, cash, payables, suppliers, excluded, !warehouseId.HasValue));
     }
 
     private async Task<IReadOnlyList<Guid>> GetAdministeredWarehousesAsync(DashboardScope scope,
