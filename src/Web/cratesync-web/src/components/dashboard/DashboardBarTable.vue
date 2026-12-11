@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, inject, ref } from 'vue'
+import { dashboardDisplayModeKey, type DashboardDisplayMode } from '@/services/dashboardPreferences'
 
 const props = defineProps<{
   rows: { label: string; value: number }[]
   format?: (value: number) => string
 }>()
-const mode = ref<'chart' | 'table'>('chart')
+const mode = inject(dashboardDisplayModeKey, ref<DashboardDisplayMode>('chart'))
 const maximum = computed(() => Math.max(1, ...props.rows.map(row => Math.abs(row.value))))
 const display = (value: number) => props.format ? props.format(value) : value.toLocaleString()
 </script>

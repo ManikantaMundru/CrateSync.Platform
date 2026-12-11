@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, inject, ref } from 'vue'
+import { dashboardDisplayModeKey, type DashboardDisplayMode } from '@/services/dashboardPreferences'
 
 const props = defineProps<{
   rows: { label: string; value: number }[]
   format: (value: number) => string
 }>()
-const mode = ref<'chart' | 'table'>('chart')
+const mode = inject(dashboardDisplayModeKey, ref<DashboardDisplayMode>('chart'))
 const palette = ['#3276bb', '#27835c', '#a86c20', '#7656ad', '#25858a', '#737b8c']
 const total = computed(() => props.rows.reduce((sum, row) => sum + Math.max(0, row.value), 0))
 const segments = computed(() => {

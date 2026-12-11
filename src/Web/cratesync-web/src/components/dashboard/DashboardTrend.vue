@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, inject, ref } from 'vue'
+import { dashboardDisplayModeKey, type DashboardDisplayMode } from '@/services/dashboardPreferences'
 
 const props = defineProps<{
   rows: { label: string; grossSales: number; netCollections: number }[]
   format: (value: number) => string
 }>()
-const mode = ref<'chart' | 'table'>('chart')
+const mode = inject(dashboardDisplayModeKey, ref<DashboardDisplayMode>('chart'))
 const high = computed(() => Math.max(1, ...props.rows.flatMap(row => [row.grossSales, row.netCollections])))
 const low = computed(() => Math.min(0, ...props.rows.flatMap(row => [row.grossSales, row.netCollections])))
 const x = (index: number) => 16 + index / Math.max(1, props.rows.length - 1) * 568
