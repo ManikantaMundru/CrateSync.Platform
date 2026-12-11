@@ -1,0 +1,9 @@
+# Dashboard request efficiency
+
+PR 107 retains a capability recheck and overview request for each visible-page refresh. Detailed report groups are selected by the active main report and visible contextual breakdown, not by all available permissions. Executive requires operations and finance. Independent needed groups load concurrently after the overview. Switching reports reuses data for the same user, tenant, filter and authorization signature; selecting a new group loads only that group. Group requests are cancelled and generation-guarded. The next poll refreshes active groups and discards inactive data. No cross-user/server cache or new database dependency.
+
+Same-scope successful refresh retains existing results until replacement, with a refreshing indicator. A change in tenant, user, access mode, roles, warehouse assignments, server capability signature or filter clears old results. A failed capability/overview request clears all reports; a failed detailed request clears that group's results. Server endpoint authorization remains mandatory.
+
+Tradeoffs: detailed endpoint queries still aggregate all metrics in their group; profitability can still be expensive on finance/executive reports. Financial KPIs derived from profitability appear only when that group has loaded and are cleared on subsequent polls when inactive. No SQL index or caching changes without execution-plan evidence. Requests remain separate database reads, not a transactional snapshot. Measure actual network and SQL durations on representative data.
+
+Verification: inspect Network tab for inventory-only (capabilities + overview), operations report (+operations), finance report (+finance), executive (+operations and finance), contextual combinations, repeated group selection, filters, role changes, hidden tabs, failed requests and race conditions. Build and browser/SQL tests not executed in the authoring environment.

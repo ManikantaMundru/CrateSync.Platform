@@ -4,6 +4,7 @@ import {
   dashboardDisplayModeKey, preferenceKey, readPreferences, savePreferences, removePreferences, relativeDates,
   type DashboardDisplayMode, type DashboardPeriod, type DashboardPreferences,
 } from '@/services/dashboardPreferences'
+import { requiredReportGroups, capabilitySignature, type DashboardReportGroup } from '@/services/dashboardRequestPlan'
 import { useAuthStore } from '@/stores/auth'
 import DashboardMetricCard from '@/components/dashboard/DashboardMetricCard.vue'
 import DashboardWidget from '@/components/dashboard/DashboardWidget.vue'
@@ -48,6 +49,13 @@ const error = ref('')
 let request: AbortController | null = null
 let generation = 0
 let timer: ReturnType<typeof setInterval> | undefined
+let loadedScope = ''
+let lastAccessSignature = ''
+const refreshing = ref(false)
+const groupLoading = ref<DashboardReportGroup[]>([])
+const loadedGroups = new Set<DashboardReportGroup>()
+let reportRequest: AbortController | null = null
+let reportGeneration = 0
 
 const title = computed(() => {
   if (tenant.value?.accessMode === 'SuperAdmin' || tenant.value?.roles.includes('TenantOwner'))
@@ -188,34 +196,136 @@ const collections = computed(() => money.value ? [
   { label: 'Net collections', value: money.value.netCollections },
 ] : [])
 
-async function refresh(reset = false) {
-  if (!tenant.value || !auth.isAuthenticated) return
+function clearReports() {
+  reportGeneration++
+  reportRequest?.abort()
+  reportRequest = null
+  groupLoading.value = []
+  loadedGroups.clear()
   operations.value = null
-  operationsError.value = ''
   warehouseData.value = null
-  warehouseError.value = ''
   financeData.value = null
+  operationsError.value = ''
+  warehouseError.value = ''
   financeError.value = ''
+}
+
+function currentReports() {
+  const allowed = reportOptions.value.map(option => option.value)
+  const main = allowed.includes(primaryReport.value) ? primaryReport.value : allowed[0] ?? ''
+  const related = (relatedReports[main] ?? []).filter(report => allowed.includes(report))
+  const secondary = related.includes(breakdownReport.value) ? breakdownReport.value : related[0] ?? ''
+  return showBreakdown.value ? [main, secondary] : [main]
+}
+
+function scopeKey() {
+  return JSON.stringify([storageKey.value, filter.value.from, filter.value.to, filter.value.warehouseId])
+}
+
+function chooseCurrency() {
+  if (availableCurrencies.value.includes(currency.value)) return
+  const base = capabilities.value?.baseCurrency
+  currency.value = base && availableCurrencies.value.includes(base) ? base : availableCurrencies.value[0] ?? ''
+}
+
+async function loadReports(force = false) {
+  const access = capabilities.value
+  if (!access || !overview.value || !storageKey.value || loadedScope !== scopeKey()) return
+
+  const administered = access.administeredWarehouseIds ?? []
+  const warehouseAllowed = administered.length > 0 &&
+    (filter.value.warehouseId ? administered.includes(filter.value.warehouseId) : !access.tenantWide)
+  const groups = requiredReportGroups(currentReports()).filter(group =>
+    group === 'finance' ? access.canViewFinancialPerformance :
+      group === 'operations' ? access.canViewOperations : warehouseAllowed)
+  const needed = groups.filter(group => force || !loadedGroups.has(group))
+  reportGeneration++
+  reportRequest?.abort()
+  groupLoading.value = []
+  if (!needed.length) return
+
+  const controller = new AbortController()
+  reportRequest = controller
+  const current = reportGeneration
+  const scope = loadedScope
+  const snapshot = { ...filter.value }
+  const isCurrent = () => current === reportGeneration && scope === loadedScope &&
+    scope === scopeKey() && !controller.signal.aborted
+  groupLoading.value = needed
+  await Promise.all(needed.map(async group => {
+    try {
+      if (group === 'finance') {
+        financeError.value = ''
+        const result = await getFinanceDashboard(snapshot, controller.signal)
+        if (isCurrent()) financeData.value = result
+      } else if (group === 'operations') {
+        operationsError.value = ''
+        const result = await getDashboardOperations(snapshot, controller.signal)
+        if (isCurrent()) operations.value = result
+      } else {
+        warehouseError.value = ''
+        const result = await getWarehouseDashboard(snapshot, controller.signal)
+        if (isCurrent()) warehouseData.value = result
+      }
+      if (isCurrent()) loadedGroups.add(group)
+    } catch (exception) {
+      if (!isCurrent()) return
+      loadedGroups.delete(group)
+      const message = exception instanceof Error ? exception.message : 'Unable to load report.'
+      // Fail closed on a failed refresh; do not continue displaying potentially revoked data.
+      if (group === 'finance') {
+        financeData.value = null
+        financeError.value = message
+      } else if (group === 'operations') {
+        operations.value = null
+        operationsError.value = message
+      } else {
+        warehouseData.value = null
+        warehouseError.value = message
+      }
+    } finally {
+      if (isCurrent()) groupLoading.value = groupLoading.value.filter(value => value !== group)
+    }
+  }))
+  if (isCurrent()) chooseCurrency()
+}
+
+async function refresh(reset = false) {
+  if (!tenant.value || !auth.isAuthenticated || !storageKey.value) return
   if (!reset && filter.value.from && filter.value.to && filter.value.from > filter.value.to) {
     generation++
     request?.abort()
+    clearReports()
+    loadedScope = ''
     busy.value = false
+    refreshing.value = false
     error.value = 'From date must not be after To date.'
     overview.value = null
     return
   }
 
   request?.abort()
+  reportGeneration++
+  reportRequest?.abort()
+  groupLoading.value = []
   const controller = new AbortController()
   request = controller
   const current = ++generation
-  const tenantId = tenant.value.tenantId
-  const isCurrent = () => current === generation && tenantId === tenant.value?.tenantId
-  busy.value = true
+  const identity = storageKey.value
+  const isCurrent = () => current === generation && identity === storageKey.value && !controller.signal.aborted
+  busy.value = !overview.value
+  refreshing.value = true
   error.value = ''
   try {
     const access = await getDashboardCapabilities(controller.signal)
     if (!isCurrent()) return
+    const signature = capabilitySignature(access)
+    if (signature !== lastAccessSignature) {
+      overview.value = null
+      clearReports()
+      loadedScope = ''
+    }
+    lastAccessSignature = signature
     capabilities.value = access
     if (pendingPreferences) {
       const saved = pendingPreferences
@@ -244,61 +354,54 @@ async function refresh(reset = false) {
         filter.value = { ...filter.value, from: '', to: '' }
       }
     }
-    // A membership change must never leave previously authorized amounts visible.
-    overview.value = null
     if (filter.value.warehouseId && !access.warehouses.some(w => w.id === filter.value.warehouseId))
       filter.value = { ...filter.value, warehouseId: '' }
-    const result = await getDashboardOverview(filter.value, controller.signal)
+
+    if (loadedScope !== scopeKey()) {
+      overview.value = null
+      clearReports()
+      loadedScope = ''
+    }
+
+    // Resolve fallback selection before requesting expensive report groups.
+    if (!reportOptions.value.some(option => option.value === primaryReport.value))
+      primaryReport.value = reportOptions.value[0]?.value ?? ''
+    const result = await getDashboardOverview({ ...filter.value }, controller.signal)
     if (!isCurrent()) return
     overview.value = result
     filter.value = { ...filter.value, from: result.from, to: result.to }
-    const currencies = result.currencies.map(row => row.currency)
-    if (!currencies.includes(currency.value) && !currency.value)
-      currency.value = access.baseCurrency && currencies.includes(access.baseCurrency)
-        ? access.baseCurrency : currencies[0] ?? ''
-    const administered = access.administeredWarehouseIds ?? []
-    if (administered.length && (filter.value.warehouseId ? administered.includes(filter.value.warehouseId) : !access.tenantWide)) {
-      try {
-        const data = await getWarehouseDashboard(filter.value, controller.signal)
-        if (isCurrent()) {
-          warehouseData.value = data
-          if (!currency.value) currency.value = data.paymentMethods[0]?.currency ?? data.outstandingInvoices[0]?.currency ?? ''
-        }
-      } catch (exception) {
-        if (isCurrent() && !controller.signal.aborted)
-          warehouseError.value = exception instanceof Error ? exception.message : 'Unable to load warehouse operations.'
-      }
-    }
-    if (access.canViewFinancialPerformance && isCurrent()) {
-      try {
-        const data = await getFinanceDashboard(filter.value, controller.signal)
-        if (isCurrent()) financeData.value = data
-      } catch (exception) {
-        if (isCurrent() && !controller.signal.aborted)
-          financeError.value = exception instanceof Error ? exception.message : 'Unable to load financial performance.'
-      }
-    }
-    if (isCurrent() && !availableCurrencies.value.includes(currency.value)) {
-      currency.value = access.baseCurrency && availableCurrencies.value.includes(access.baseCurrency)
-        ? access.baseCurrency : availableCurrencies.value[0] ?? ''
-    }
-    if (access.canViewOperations && isCurrent()) {
-      try {
-        const analytics = await getDashboardOperations(filter.value, controller.signal)
-        if (isCurrent()) operations.value = analytics
-      } catch (exception) {
-        if (isCurrent() && !controller.signal.aborted)
-          operationsError.value = exception instanceof Error ? exception.message : 'Unable to load operational performance.'
-      }
-    }
+    loadedScope = scopeKey()
+    busy.value = false
+
+    // Only the active report and visible contextual breakdown determine the
+    // detailed endpoints. Independent groups run concurrently.
+    const activeGroups = requiredReportGroups(currentReports())
+    if (!activeGroups.includes('finance')) { financeData.value = null; loadedGroups.delete('finance') }
+    if (!activeGroups.includes('operations')) { operations.value = null; loadedGroups.delete('operations') }
+    if (!activeGroups.includes('warehouse')) { warehouseData.value = null; loadedGroups.delete('warehouse') }
+    await loadReports(true)
+    if (isCurrent()) chooseCurrency()
   } catch (exception) {
-    if (!isCurrent() || controller.signal.aborted) return
+    if (!isCurrent()) return
     overview.value = null
+    clearReports()
+    capabilities.value = null
+    loadedScope = ''
+    lastAccessSignature = ''
     error.value = exception instanceof Error ? exception.message : 'Unable to load dashboard.'
   } finally {
-    if (isCurrent()) busy.value = false
+    if (isCurrent()) {
+      busy.value = false
+      refreshing.value = false
+    }
   }
 }
+
+// Selecting another report does not reload the overview or capabilities. Every
+// detailed endpoint still performs its own authorization checks.
+watch([primaryReport, breakdownReport, showBreakdown], () => {
+  if (!refreshing.value) void loadReports()
+}, { flush: 'post' })
 
 function apply(next: DashboardFilter) {
   if (next.from !== filter.value.from || next.to !== filter.value.to) period.value = 'custom'
@@ -360,11 +463,16 @@ function resetDefault() {
 }
 
 function refreshVisible() {
-  if (document.visibilityState === 'visible' && !busy.value) void refresh()
+  if (document.visibilityState === 'visible' && !refreshing.value && !groupLoading.value.length) void refresh()
 }
-watch(storageKey, key => {
+watch(() => [storageKey.value, tenant.value?.roles.join('|'), tenant.value?.warehouses.map(row => row.warehouseId + ':' + row.role).sort().join('|')], () => {
+  const key = storageKey.value
   generation++
   request?.abort()
+  clearReports()
+  loadedScope = ''
+  lastAccessSignature = ''
+  refreshing.value = false
   pendingPreferences = key ? readPreferences(key) : null
   hasSavedPreferences.value = pendingPreferences !== null
   preferenceMessage.value = ''
@@ -395,6 +503,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   generation++
   request?.abort()
+  reportGeneration++
+  reportRequest?.abort()
   if (timer !== undefined) clearInterval(timer)
   document.removeEventListener('visibilitychange', refreshVisible)
 })
@@ -408,7 +518,7 @@ onBeforeUnmount(() => {
         <span class="small text-body-secondary">{{ tenant?.name ?? 'Organisation workspace' }}</span>
       </div>
       <DashboardFilters v-if="capabilities" :filter="filter" :capabilities="capabilities"
-        :busy="busy" @apply="apply" @refresh="refresh()" />
+        :busy="busy || refreshing" @apply="apply" @refresh="refresh()" />
       <label v-if="availableCurrencies.length" class="currency-filter">
         <span class="visually-hidden">Reporting currency</span>
         <select v-model="currency" class="form-select form-select-sm">
@@ -436,7 +546,7 @@ onBeforeUnmount(() => {
         </select>
       </label>
       <div class="d-flex flex-wrap gap-2 ms-sm-auto">
-        <button type="button" class="btn btn-sm btn-outline-primary" :disabled="busy || !overview || !storageKey"
+        <button type="button" class="btn btn-sm btn-outline-primary" :disabled="busy || refreshing || !overview || !storageKey"
           @click="saveDefault">Save as default</button>
         <button v-if="hasSavedPreferences" type="button" class="btn btn-sm btn-outline-secondary"
           :disabled="busy" @click="resetDefault">Reset default</button>
@@ -510,7 +620,7 @@ onBeforeUnmount(() => {
               <DashboardBarTable :rows="stock" />
             </DashboardWidget>
             <p v-else class="small text-body-secondary" role="status">
-              {{ busy ? 'Loading report…' : (report.startsWith('finance-') ? financeError : operationReports.includes(report) ? operationsError : warehouseError) || 'No report data available.' }}
+              {{ (busy || groupLoading.length) ? 'Loading report…' : (report.startsWith('finance-') ? financeError : operationReports.includes(report) ? operationsError : warehouseError) || 'No report data available.' }}
             </p>
           </template>
         </DashboardReportPanel>
@@ -547,13 +657,13 @@ onBeforeUnmount(() => {
               <DashboardBarTable :rows="stock" />
             </DashboardWidget>
             <p v-else class="small text-body-secondary" role="status">
-              {{ busy ? 'Loading report…' : (report.startsWith('finance-') ? financeError : operationReports.includes(report) ? operationsError : warehouseError) || 'No report data available.' }}
+              {{ (busy || groupLoading.length) ? 'Loading report…' : (report.startsWith('finance-') ? financeError : operationReports.includes(report) ? operationsError : warehouseError) || 'No report data available.' }}
             </p>
           </template>
         </DashboardReportPanel>
       </div>
       <small class="text-body-secondary">
-        Updated {{ new Date(overview.asOfUtc).toLocaleTimeString() }} · Refreshes every minute ·
+        Updated {{ new Date(overview.asOfUtc).toLocaleTimeString() }} · {{ refreshing ? 'Refreshing…' : 'Refreshes every minute' }} ·
         {{ capabilities?.timeZone }} · Stock and receivables are current balances.
       </small>
       <div v-if="overview.orders.missingInvoices > 0" class="alert alert-warning mb-0 py-2 small">
