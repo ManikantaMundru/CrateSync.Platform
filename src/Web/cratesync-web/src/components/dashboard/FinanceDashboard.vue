@@ -22,11 +22,11 @@ const breakdown = computed(() => props.data.breakdowns
   .sort((a, b) => Math.abs(b.summary.netRevenue) - Math.abs(a.summary.netRevenue)))
 const breakdownRows = computed(() => breakdown.value
   .filter(row => isRevenue.value || row.summary.grossProfit !== null)
-  .map(row => ({ label: row.name + (row.key !== row.name && row.dimension !== 'shipment' ? ' · ' + row.key.slice(0, 8) : ''),
+  .map(row => ({ label: (row.dimension === 'shipment' ? props.data.details?.shipmentNames.find(item => item.id === row.key)?.name ?? row.name : row.name) + (row.key !== row.name && row.dimension !== 'shipment' ? ' · ' + row.key.slice(0, 8) : ''),
     value: isRevenue.value ? row.summary.netRevenue : row.summary.grossProfit ?? 0 })))
 const omitted = computed(() => breakdown.value.filter(row => row.summary.grossProfit === null).length)
 const suppliers = computed(() => props.data.suppliers.filter(row => row.currency === props.currency)
-  .map(row => ({ label: row.supplierId, value: row.outstanding })).sort((a, b) => b.value - a.value))
+  .map(row => ({ label: props.data.details?.supplierNames.find(item => item.id === row.supplierId)?.name ?? row.supplierId, value: row.outstanding })).sort((a, b) => b.value - a.value))
 </script>
 
 <template>
@@ -75,7 +75,7 @@ const suppliers = computed(() => props.data.suppliers.filter(row => row.currency
   </DashboardWidget>
   <DashboardWidget v-else-if="report.startsWith('finance-profit-') || report.startsWith('finance-revenue-')"
     :title="(isRevenue ? 'Revenue' : 'Gross profit') + ' by ' + dimension"
-    description="Selected currency and fulfilment period. Shipment groups use original shipment IDs.">
+    description="Selected currency and fulfilment period. Shipment groups use the original container or tracking reference.">
     <DashboardBarTable :rows="breakdownRows" :format="format" />
     <small v-if="!isRevenue && omitted" class="text-warning">{{ omitted }} groups withheld because costs or reconciliation are incomplete.</small>
   </DashboardWidget>
@@ -98,7 +98,7 @@ const suppliers = computed(() => props.data.suppliers.filter(row => row.currency
     <RouterLink :to="{ name: 'finance', params: { tenantId } }">Open Finance</RouterLink>
   </DashboardWidget>
   <DashboardWidget v-else-if="report === 'finance-suppliers'" title="Outstanding by supplier"
-    description="Current tenant-wide balances grouped by supplier ID.">
+    description="Current tenant-wide balances grouped by supplier.">
     <DashboardBarTable :rows="suppliers" :format="format" />
     <RouterLink :to="{ name: 'finance', params: { tenantId } }">Review suppliers in Finance</RouterLink>
   </DashboardWidget>

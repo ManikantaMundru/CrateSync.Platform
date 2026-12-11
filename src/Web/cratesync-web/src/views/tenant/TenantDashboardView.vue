@@ -9,6 +9,8 @@ import DashboardFilters from '@/components/dashboard/DashboardFilters.vue'
 import OperationsDashboard from '@/components/dashboard/OperationsDashboard.vue'
 import WarehouseDashboard from '@/components/dashboard/WarehouseDashboard.vue'
 import FinanceDashboard from '@/components/dashboard/FinanceDashboard.vue'
+import FinanceDetailDashboard from '@/components/dashboard/FinanceDetailDashboard.vue'
+import ExecutiveDashboard from '@/components/dashboard/ExecutiveDashboard.vue'
 import {
   getDashboardCapabilities, getDashboardOverview, getDashboardOperations, getWarehouseDashboard, getFinanceDashboard, formatDashboardMoney,
   type DashboardCapabilities, type DashboardFilter, type DashboardOverview, type DashboardOperations, type WarehouseDashboardData, type FinanceDashboardData,
@@ -46,12 +48,23 @@ const availableCurrencies = computed(() => [...new Set([
   ...(financeData.value?.profitability.map(row => row.currency) ?? []),
   ...(financeData.value?.cashFlow.map(row => row.currency) ?? []),
   ...(financeData.value?.payables.map(row => row.currency) ?? []),
+  ...(financeData.value?.details?.customers.map(row => row.currency) ?? []),
   ...(warehouseData.value?.paymentMethods.map(row => row.currency) ?? []),
   ...(warehouseData.value?.outstandingInvoices.map(row => row.currency) ?? []),
 ])].sort())
+const isExecutive = computed(() => capabilities.value?.canViewOperations && capabilities.value?.canViewFinancialPerformance)
+const financeDetailReports = ['finance-receivable-age', 'finance-customer-balances', 'finance-customer-invoices',
+  'finance-refunds', 'finance-refund-customers', 'finance-cash-categories', 'finance-cash-methods',
+  'finance-payable-age', 'finance-supplier-invoices']
 const reportOptions = computed(() => {
   const options: { value: string; label: string }[] = []
+  if (isExecutive.value) options.push({ value: 'executive', label: 'Executive overview' })
   if (capabilities.value?.canViewFinancialPerformance) {
+    options.push({ value: 'finance-receivable-age', label: 'Receivables ageing' },
+      { value: 'finance-customer-balances', label: 'Outstanding by customer' },
+      { value: 'finance-customer-invoices', label: 'Customer invoice follow-up' },
+      { value: 'finance-refunds', label: 'Refund liability' },
+      { value: 'finance-refund-customers', label: 'Refund liability by customer' })
     options.push({ value: 'finance-profitability', label: 'Profitability' },
       { value: 'finance-revenue', label: 'Net revenue' },
       { value: 'finance-profit-collection', label: 'Profit by collection status' })
@@ -62,7 +75,11 @@ const reportOptions = computed(() => {
     if (!filter.value.warehouseId) {
       options.push({ value: 'finance-cash', label: 'Cash movement' },
         { value: 'finance-payables', label: 'Supplier payables' },
-        { value: 'finance-suppliers', label: 'Outstanding by supplier' })
+        { value: 'finance-suppliers', label: 'Outstanding by supplier' },
+        { value: 'finance-cash-categories', label: 'Cash movement by category' },
+        { value: 'finance-cash-methods', label: 'Cash movement by method' },
+        { value: 'finance-payable-age', label: 'Supplier invoice age' },
+        { value: 'finance-supplier-invoices', label: 'Supplier invoice follow-up' })
     }
   }
   if (capabilities.value?.canViewOperations) {
@@ -96,14 +113,18 @@ const reportOptions = computed(() => {
 })
 const showBreakdown = ref(true)
 const relatedReports: Record<string, string[]> = {
+  executive: ['finance-profitability', 'finance-receivable-age', 'finance-cash', 'logistics'],
+  'finance-cash': ['finance-cash-categories', 'finance-cash-methods'],
+  'finance-receivable-age': ['finance-customer-balances', 'finance-customer-invoices'],
+  'finance-refunds': ['finance-refund-customers'],
   'finance-profitability': ['finance-profit-product', 'finance-profit-warehouse', 'finance-profit-customer', 'finance-profit-shipment', 'finance-profit-collection'],
   'finance-revenue': ['finance-revenue-product', 'finance-revenue-warehouse', 'finance-revenue-customer', 'finance-revenue-shipment'],
-  'finance-payables': ['finance-suppliers'],
+  'finance-payables': ['finance-suppliers', 'finance-payable-age', 'finance-supplier-invoices'],
   trend: ['warehouse-sales', 'warehouse-collections', 'products', 'customers', 'payment-methods'],
   'warehouse-sales': ['products', 'customers'],
   'warehouse-collections': ['payment-methods'],
   collections: ['trend', 'warehouse-collections', 'payment-methods'],
-  receivables: ['outstanding-invoices'],
+  receivables: ['finance-receivable-age', 'finance-customer-balances', 'finance-customer-invoices', 'outstanding-invoices'],
   inventory: ['stock-age', 'old-stock'],
   'stock-age': ['old-stock'],
   orders: ['deliveries'],
@@ -330,7 +351,11 @@ onBeforeUnmount(() => {
             </button>
           </template>
           <template #default="{ report }">
-            <FinanceDashboard v-if="report.startsWith('finance-') && financeData && tenant && capabilities?.canViewFinancialPerformance"
+            <ExecutiveDashboard v-if="report === 'executive' && isExecutive"
+              :overview="overview" :operations="operations" :finance="financeData" :currency="currency" @report="openMetric" />
+            <FinanceDetailDashboard v-else-if="financeDetailReports.includes(report) && financeData && tenant && capabilities?.canViewFinancialPerformance"
+              :report="report" :data="financeData" :currency="currency" :tenant-id="tenant.tenantId" />
+            <FinanceDashboard v-else-if="report.startsWith('finance-') && financeData && tenant && capabilities?.canViewFinancialPerformance"
               :report="report" :data="financeData" :currency="currency" :tenant-id="tenant.tenantId" />
             <OperationsDashboard v-else-if="operationReports.includes(report) && operations && tenant && capabilities"
               :report="report" :data="operations" :currency="currency" :from="overview.from" :to="overview.to"
@@ -363,7 +388,11 @@ onBeforeUnmount(() => {
           id="dashboard-breakdown" label="Break down by" v-model="breakdownReport"
           :options="breakdownOptions">
           <template #default="{ report }">
-            <FinanceDashboard v-if="report.startsWith('finance-') && financeData && tenant && capabilities?.canViewFinancialPerformance"
+            <ExecutiveDashboard v-if="report === 'executive' && isExecutive"
+              :overview="overview" :operations="operations" :finance="financeData" :currency="currency" @report="openMetric" />
+            <FinanceDetailDashboard v-else-if="financeDetailReports.includes(report) && financeData && tenant && capabilities?.canViewFinancialPerformance"
+              :report="report" :data="financeData" :currency="currency" :tenant-id="tenant.tenantId" />
+            <FinanceDashboard v-else-if="report.startsWith('finance-') && financeData && tenant && capabilities?.canViewFinancialPerformance"
               :report="report" :data="financeData" :currency="currency" :tenant-id="tenant.tenantId" />
             <OperationsDashboard v-else-if="operationReports.includes(report) && operations && tenant && capabilities"
               :report="report" :data="operations" :currency="currency" :from="overview.from" :to="overview.to"

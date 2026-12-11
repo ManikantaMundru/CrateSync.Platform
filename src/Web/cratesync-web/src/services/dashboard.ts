@@ -162,6 +162,8 @@ export interface FinanceDashboardData {
   suppliers: { supplierId: string; currency: string; outstanding: number }[]
   excludedCashPayments: number
   includesTenantWideFinance: boolean
+  details?: FinanceDashboardDetails | null
+  cashBreakdowns?: { currency: string; category: string; method: string; amount: number; count: number }[] | null
 }
 
 export function getFinanceDashboard(filter: DashboardFilter, signal: AbortSignal) {
@@ -170,4 +172,29 @@ export function getFinanceDashboard(filter: DashboardFilter, signal: AbortSignal
   if (filter.to) query.set('to', filter.to)
   if (filter.warehouseId) query.set('warehouseId', filter.warehouseId)
   return apiFetch<FinanceDashboardData>('/api/dashboard/finance?' + query, { signal })
+}
+
+export interface FinanceAgeingRow {
+  currency: string
+  bucket: string
+  amount: number
+  invoiceCount: number
+}
+export interface FinanceInvoiceAttention {
+  id: string
+  invoiceNumber: string
+  partnerName: string
+  currency: string
+  outstanding: number
+  dueAtUtc: string | null
+  invoiceDateUtc: string
+}
+export interface FinanceDashboardDetails {
+  receivableAgeing: FinanceAgeingRow[]
+  customers: { id: string; name: string; currency: string; outstanding: number; overdue: number; refundLiability: number }[]
+  customerInvoices: FinanceInvoiceAttention[]
+  supplierNames: { id: string; name: string }[]
+  shipmentNames: { id: string; name: string }[]
+  payableInvoiceAge: FinanceAgeingRow[]
+  supplierInvoices: FinanceInvoiceAttention[]
 }
