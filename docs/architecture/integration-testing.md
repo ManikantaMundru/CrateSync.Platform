@@ -13,3 +13,9 @@ dotnet test
 Use the actual local SQL Server instance name. The factory overrides the catalog, not the server. Do not commit credentials.
 
 This fixes the early missing connection-string failure reported after PR 111. Actual database connectivity, migrations and business journey assertions still require execution locally; they were not verified in the authoring environment.
+
+## Cross-module migration ordering
+
+For a fresh integration database, migrate Logistics, then Inventory through 20261125220000_AddStockAgeing, then Sales, then remaining Inventory migrations. Sales origin backfill reads Inventory reservations and origin; Inventory 20261206123000_ReconcileLegacyInventory reads Sales origin and batch snapshots. Simply swapping the two modules does not work. Do not remove reconciliation checks or skip migrations. The prerequisite stage is skipped when already applied to avoid downgrading on initialization retries. For fresh deployments use this same dependency ordering for these modules, alongside the other required module migrations. Existing applied migrations are unchanged. Reset explicitly removes delivery/receipt and transfer/selling-price records before their parent records in the dedicated test database.
+
+Verification requires a fresh SQL Server test database and all journey assertions. No live execution was performed in the authoring environment.

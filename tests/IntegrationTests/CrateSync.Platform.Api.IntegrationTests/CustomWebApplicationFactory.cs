@@ -10,6 +10,8 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -142,6 +144,8 @@ public sealed class CustomWebApplicationFactory
 
         await inventory.Database.ExecuteSqlRawAsync(
             """
+            DELETE FROM inventory.SellingPriceChanges;
+            DELETE FROM inventory.WarehouseTransfers;
             DELETE FROM inventory.StockMovements;
             DELETE FROM inventory.StockReservations;
             DELETE FROM inventory.InventoryBalances;
@@ -149,6 +153,10 @@ public sealed class CustomWebApplicationFactory
 
         await logistics.Database.ExecuteSqlRawAsync(
             """
+            DELETE FROM logistics.ShipmentReceipts;
+            DELETE FROM logistics.ShipmentDeliveryAllocations;
+            DELETE FROM logistics.ShipmentDeliveries;
+            DELETE FROM logistics.RegulatorySamples;
             DELETE FROM logistics.InboundShipmentLines;
             DELETE FROM logistics.InboundShipments;
             """);
@@ -220,8 +228,18 @@ public sealed class CustomWebApplicationFactory
             VerifyTestDatabase(sales);
 
             await logistics.Database.MigrateAsync();
-            await inventory.Database.MigrateAsync();
+            // Inventory origin must exist before Sales origin backfill; Sales batch
+            // snapshots must exist before Inventory legacy reconciliation.
+            // Migrate only forward, including when initialization is retried.
+            const string inventoryPrerequisite = "20261125220000_AddStockAgeing";
+            var appliedInventory = await inventory.Database.GetAppliedMigrationsAsync();
+            if (!appliedInventory.Contains(inventoryPrerequisite))
+            {
+                await inventory.GetService<IMigrator>().MigrateAsync(inventoryPrerequisite);
+            }
+
             await sales.Database.MigrateAsync();
+            await inventory.Database.MigrateAsync();
 
             await using (var connection = await scope.ServiceProvider
                 .GetRequiredService<ISqlConnectionFactory>()
