@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { CButton, CModal, CModalHeader, CModalTitle, CModalBody, CModalFooter } from '@coreui/vue'
-import { apiFetch } from '@/services/api'
+import { apiFetch, apiReference } from '@/services/api'
 import SalesOrderInvoicePanel from './SalesOrderInvoicePanel.vue'
 import { useAuthStore } from '@/stores/auth'
 interface Warehouse {
@@ -380,7 +380,7 @@ async function run(work: () => Promise<void>) {
 onMounted(
   () =>
     void run(async () => {
-      warehouses.value = await apiFetch<Warehouse[]>('/api/Warehouse')
+      warehouses.value = await apiReference<Warehouse[]>('/api/Warehouse')
       const all: Customer[] = []
       for (let page = 1; page <= 100; page++) {
         const result = await apiFetch<{ items: Customer[]; totalCount: number }>(
