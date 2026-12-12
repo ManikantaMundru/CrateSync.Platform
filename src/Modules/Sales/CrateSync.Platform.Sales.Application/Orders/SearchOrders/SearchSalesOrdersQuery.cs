@@ -5,4 +5,5 @@ namespace CrateSync.Platform.Sales.Application.Orders.SearchOrders;
 
 public sealed record SearchSalesOrdersQuery(
     SalesOrderStatus? Status,
-    Guid? CustomerId) : IQuery<IReadOnlyCollection<SalesOrderSummaryResponse>>;
+    Guid? CustomerId,
+    Guid[]? WarehouseIds = null) : IQuery<IReadOnlyCollection<SalesOrderSummaryResponse>>;

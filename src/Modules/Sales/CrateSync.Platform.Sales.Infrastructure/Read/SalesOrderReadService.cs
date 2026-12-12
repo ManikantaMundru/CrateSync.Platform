@@ -54,24 +54,23 @@ internal sealed class SalesOrderReadService(ISqlConnectionFactory connectionFact
                 OriginCountry, BatchId, BatchCode, FruitsPerPack
             FROM sales.SalesOrderLines
             WHERE SalesOrderId = @SalesOrderId
+              AND EXISTS (SELECT 1 FROM sales.SalesOrders o
+                          WHERE o.Id = @SalesOrderId AND o.TenantId = @TenantId)
             ORDER BY Id;
             """;
 
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken);
 
-        var order = await connection.QuerySingleOrDefaultAsync<OrderRow>(
-            new CommandDefinition(
-                orderSql,
-                new { TenantId = tenantId, SalesOrderId = salesOrderId },
-                cancellationToken: cancellationToken));
+        using var result = await connection.QueryMultipleAsync(new CommandDefinition(
+            orderSql + "\n" + linesSql,
+            new { TenantId = tenantId, SalesOrderId = salesOrderId },
+            cancellationToken: cancellationToken));
 
-        if (order is null) return null;
+        var order = await result.ReadSingleOrDefaultAsync<OrderRow>();
+        var lines = (await result.ReadAsync<SalesOrderLineResponse>()).AsList();
 
-        var lines = (await connection.QueryAsync<SalesOrderLineResponse>(
-            new CommandDefinition(
-                linesSql,
-                new { SalesOrderId = salesOrderId },
-                cancellationToken: cancellationToken))).AsList();
+        if (order is null)
+            return null;
 
         return new SalesOrderResponse(
             order.Id,
@@ -97,8 +96,12 @@ internal sealed class SalesOrderReadService(ISqlConnectionFactory connectionFact
         Guid tenantId,
         SalesOrderStatus? status,
         Guid? customerId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Guid[]? warehouseIds = null)
     {
+        if (warehouseIds is { Length: 0 })
+            return Array.Empty<SalesOrderSummaryResponse>();
+
         const string sql = """
             SELECT
                 o.Id,
@@ -116,6 +119,10 @@ internal sealed class SalesOrderReadService(ISqlConnectionFactory connectionFact
             WHERE o.TenantId = @TenantId
               AND (@Status IS NULL OR o.Status = @Status)
               AND (@CustomerId IS NULL OR o.CustomerId = @CustomerId)
+              AND (@RestrictWarehouses = 0 OR o.WarehouseId IN (
+                  SELECT TRY_CONVERT(uniqueidentifier, [value])
+                  FROM OPENJSON(@WarehouseIdsJson)
+              ))
             GROUP BY
                 o.Id,
                 o.CustomerId,
@@ -137,7 +144,9 @@ internal sealed class SalesOrderReadService(ISqlConnectionFactory connectionFact
                 {
                     TenantId = tenantId,
                     Status = status is null ? null : (int?)status.Value,
-                    CustomerId = customerId
+                    CustomerId = customerId,
+                    RestrictWarehouses = warehouseIds is not null,
+                    WarehouseIdsJson = System.Text.Json.JsonSerializer.Serialize(warehouseIds ?? [])
                 },
                 cancellationToken: cancellationToken));
 

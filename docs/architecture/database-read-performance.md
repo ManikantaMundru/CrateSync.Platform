@@ -1,0 +1,7 @@
+# Database read performance
+
+Sales order search now resolves the authorized warehouse scope before executing SQL; null means tenant-wide, empty returns no rows, restricted scopes use parameterized OPENJSON (compatibility level 130+, already used by Dashboard). Existing status/customer filters and response shape are retained. Sales order details batch header and lines in a single database command; both result sets enforce tenant ownership. The batch is not a transaction or snapshot.
+
+Add a narrow nonunique SalesOrders (TenantId, Status, FulfilledAtUtc) index for fulfilled-order date range queries used by profitability and dashboard sales metrics. Existing tenant/status index is retained pending actual workload and execution-plan evidence. Payment date and invoice FK indexes already exist; avoid duplicating them. No claimed latency improvement without execution plans and measurements.
+
+Apply the Sales migration after existing dependencies; fresh integration database uses the staged inventory/sales order already documented. Index creation may lock a large table: schedule deployment appropriately. Verify EF model snapshot, migration up/down, tenant-wide and restricted reads, empty and missing orders, filters and unchanged totals. Pagination and deeper report aggregation changes are deferred to avoid silently truncating existing array clients and altering financial semantics. No build or database execution was performed by the authoring environment.

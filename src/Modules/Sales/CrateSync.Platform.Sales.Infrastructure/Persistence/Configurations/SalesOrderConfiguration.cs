@@ -76,6 +76,7 @@ internal sealed class SalesOrderConfiguration : IEntityTypeConfiguration<SalesOr
         builder.HasIndex(x => new { x.TenantId, x.WarehouseId });
         builder.HasIndex(x => new { x.TenantId, x.Status });
         builder.HasIndex(x => new { x.TenantId, x.CreatedAtUtc });
+        builder.HasIndex(x => new { x.TenantId, x.Status, x.FulfilledAtUtc });
 
         builder.HasMany(x => x.Lines)
             .WithOne()

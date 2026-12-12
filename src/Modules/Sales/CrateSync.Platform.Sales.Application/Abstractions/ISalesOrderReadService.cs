@@ -15,5 +15,6 @@ public interface ISalesOrderReadService
         Guid tenantId,
         SalesOrderStatus? status,
         Guid? customerId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        Guid[]? warehouseIds = null);
 }
