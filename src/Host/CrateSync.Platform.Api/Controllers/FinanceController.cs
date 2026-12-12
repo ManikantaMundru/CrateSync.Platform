@@ -195,41 +195,22 @@ public sealed class FinanceController(
         if (!await accessService.HasPermissionAsync(TenantPermission.ViewCosts, cancellationToken))
             return Forbid();
 
+        Guid[]? warehouseIds = null;
+        if (!await accessService.HasTenantWideReadAsync(cancellationToken))
+        {
+            warehouseIds = (await accessService.GetAssignedWarehouseIdsAsync(cancellationToken))
+                .Distinct()
+                .ToArray();
+
+            if (warehouseIds.Length == 0)
+                return Ok(Array.Empty<CustomerInvoiceSummaryResponse>());
+        }
+
         var result = await sender.Send(
-            new SearchCustomerInvoicesQuery(
-                status,
-                customerId),
+            new SearchCustomerInvoicesQuery(status, customerId, warehouseIds),
             cancellationToken);
 
-        if (await accessService.HasTenantWideReadAsync(
-                cancellationToken))
-        {
-            return Ok(result);
-        }
-
-        var assignedWarehouseIds =
-            await accessService.GetAssignedWarehouseIdsAsync(
-                cancellationToken);
-
-        var filtered =
-            new List<CustomerInvoiceSummaryResponse>();
-
-        foreach (var invoice in result)
-        {
-            var warehouseId =
-                await GetSalesOrderWarehouseIdAsync(
-                    invoice.SalesOrderId,
-                    cancellationToken);
-
-            if (warehouseId.HasValue &&
-                assignedWarehouseIds.Contains(
-                    warehouseId.Value))
-            {
-                filtered.Add(invoice);
-            }
-        }
-
-        return Ok(filtered);
+        return Ok(result);
     }
 
     public sealed record RecordCustomerCollectionRequest(

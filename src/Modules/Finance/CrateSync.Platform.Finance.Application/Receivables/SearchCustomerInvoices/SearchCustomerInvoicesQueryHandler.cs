@@ -17,6 +17,7 @@ internal sealed class SearchCustomerInvoicesQueryHandler(
             tenantContext.TenantId,
             request.Status,
             request.CustomerId,
-            cancellationToken);
+            cancellationToken,
+            request.WarehouseIds);
     }
 }

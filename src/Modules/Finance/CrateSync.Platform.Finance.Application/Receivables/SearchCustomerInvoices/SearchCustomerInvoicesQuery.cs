@@ -5,5 +5,6 @@ namespace CrateSync.Platform.Finance.Application.Receivables.SearchCustomerInvoi
 
 public sealed record SearchCustomerInvoicesQuery(
     InvoiceStatus? Status,
-    Guid? CustomerId)
+    Guid? CustomerId,
+    Guid[]? WarehouseIds = null)
     : IQuery<IReadOnlyCollection<CustomerInvoiceSummaryResponse>>;

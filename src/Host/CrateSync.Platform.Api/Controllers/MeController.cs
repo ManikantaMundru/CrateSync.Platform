@@ -43,17 +43,26 @@ public sealed class MeController(
         if (access is null)
             return Unauthorized();
 
-        var tenants =
-            new List<object>();
+        var currentTenantId =
+            TryGetCurrentTenantId();
+
+        var actingAsPlatformAdmin =
+            User.HasClaim(
+                CrateSyncClaimTypes.ActingAsPlatformAdmin,
+                bool.TrueString);
+
+        var tenantIds = access.Tenants.Select(x => x.TenantId).ToHashSet();
+        if (actingAsPlatformAdmin && currentTenantId.HasValue)
+            tenantIds.Add(currentTenantId.Value);
+
+        var tenantMetadata = (await tenantReadService.GetManyAsync(tenantIds, cancellationToken))
+            .ToDictionary(x => x.Id);
+
+        var tenants = new List<object>();
 
         foreach (var membership in access.Tenants)
         {
-            var tenant =
-                await tenantReadService.GetAsync(
-                    membership.TenantId,
-                    cancellationToken);
-
-            if (tenant is null)
+            if (!tenantMetadata.TryGetValue(membership.TenantId, out var tenant))
                 continue;
 
             tenants.Add(new
@@ -80,14 +89,6 @@ public sealed class MeController(
                 ? null
                 : access.PlatformRole.ToString();
 
-        var currentTenantId =
-            TryGetCurrentTenantId();
-
-        var actingAsPlatformAdmin =
-            User.HasClaim(
-                CrateSyncClaimTypes.ActingAsPlatformAdmin,
-                bool.TrueString);
-
         object? currentTenant = null;
 
         if (currentTenantId.HasValue)
@@ -102,15 +103,8 @@ public sealed class MeController(
 
             if (canUseCurrentTenant)
             {
-                var tenant =
-                    await tenantReadService.GetAsync(
-                        currentTenantId.Value,
-                        cancellationToken);
-
-                if (tenant is not null &&
-                    await tenantReadService.IsActiveAsync(
-                        tenant.Id,
-                        cancellationToken))
+                if (tenantMetadata.TryGetValue(currentTenantId.Value, out var tenant) &&
+                    tenant.Status == "Active")
                 {
                     currentTenant = new
                     {

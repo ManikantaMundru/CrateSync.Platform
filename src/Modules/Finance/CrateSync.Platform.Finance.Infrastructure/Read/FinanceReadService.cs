@@ -195,8 +195,12 @@ internal sealed class FinanceReadService(
             Guid tenantId,
             InvoiceStatus? status,
             Guid? customerId,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            Guid[]? warehouseIds = null)
     {
+        if (warehouseIds is { Length: 0 })
+            return Array.Empty<CustomerInvoiceSummaryResponse>();
+
         const string sql = """
             SELECT
                 i.Id,
@@ -270,6 +274,16 @@ internal sealed class FinanceReadService(
                     @CustomerId IS NULL
                     OR i.CustomerId = @CustomerId
                 )
+                AND (@RestrictWarehouses = 0 OR EXISTS (
+                    SELECT 1
+                    FROM sales.SalesOrders o
+                    WHERE o.Id = i.SalesOrderId
+                      AND o.TenantId = i.TenantId
+                      AND o.WarehouseId IN (
+                          SELECT TRY_CONVERT(uniqueidentifier, [value])
+                          FROM OPENJSON(@WarehouseIdsJson)
+                      )
+                ))
             ORDER BY
                 i.InvoiceDateUtc DESC;
             """;
@@ -287,7 +301,9 @@ internal sealed class FinanceReadService(
                     Status = status is null
                         ? null
                         : (int?)status.Value,
-                    CustomerId = customerId
+                    CustomerId = customerId,
+                    RestrictWarehouses = warehouseIds is not null,
+                    WarehouseIdsJson = System.Text.Json.JsonSerializer.Serialize(warehouseIds ?? [])
                 },
                 cancellationToken: cancellationToken));
 
