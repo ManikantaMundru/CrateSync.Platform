@@ -182,16 +182,16 @@ public sealed class InventoryController(
         return Ok(rows.Where(x => assigned.Contains(x.SourceWarehouseId) || assigned.Contains(x.DestinationWarehouseId)));
     }
 
-    [HttpPatch("transfers/{id:guid}/{action}")]
-    public async Task<IActionResult> TransitionTransfer(Guid id, string action, [FromBody] TransferInspectionRequest? request, CancellationToken cancellationToken)
+    [HttpPatch("transfers/{id:guid}/{operation}")]
+    public async Task<IActionResult> TransitionTransfer(Guid id, string operation, [FromBody] TransferInspectionRequest? request, CancellationToken cancellationToken)
     {
-        if (action is not ("dispatch" or "cancel" or "receive")) return BadRequest();
+        if (operation is not ("dispatch" or "cancel" or "receive")) return BadRequest();
         var transfer = await sender.Send(new GetWarehouseTransferQuery(id), cancellationToken);
         if (transfer is null) return NotFound();
-        var warehouseId = action == "receive" ? transfer.DestinationWarehouseId : transfer.SourceWarehouseId;
+        var warehouseId = operation == "receive" ? transfer.DestinationWarehouseId : transfer.SourceWarehouseId;
         if (!await accessService.CanAdminWarehouseAsync(warehouseId, cancellationToken)) return Forbid();
-        if (action == "receive" && request is null) return BadRequest();
-        var result = await sender.Send(new TransitionWarehouseTransferCommand(id, action, request?.Accepted ?? 0, request?.Damaged ?? 0, request?.Missing ?? 0, request?.Remarks), cancellationToken);
+        if (operation == "receive" && request is null) return BadRequest();
+        var result = await sender.Send(new TransitionWarehouseTransferCommand(id, operation, request?.Accepted ?? 0, request?.Damaged ?? 0, request?.Missing ?? 0, request?.Remarks), cancellationToken);
         return result.IsFailure ? this.ToProblem(result.Error) : NoContent();
     }
 
