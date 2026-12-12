@@ -30,7 +30,7 @@ $env:ConnectionStrings__CrateSync = 'Server=localhost;Database=CrateSync;Trusted
 
 Set the value to match your local instance. Supply SQL credentials through your environment or secret store and keep them out of the repository. The account running the initial migrations needs permission to create the database or alter its schemas.
 
-Apply all eight operational contexts using the [EF Core commands](#ef-core-commands). The API does not apply migrations on startup. Then start the host in the same shell.
+Apply all eleven database contexts using the [centralized migration runner](#ef-core-commands). The API does not apply migrations on startup. Then start the host in the same shell.
 
 ```powershell
 dotnet run --project src/Host/CrateSync.Platform.Api --launch-profile https
@@ -100,21 +100,27 @@ dotnet tool install --global dotnet-ef --version 10.0.13
 dotnet ef --version
 ```
 
-Run from the root, with any connection string override set in the same shell. This applies the checked-in migrations for all eight operational contexts and stops on the first failure.
+Run the centralized PowerShell migration runner from the repository root after setting any connection string override:
 
 ```powershell
-$api = 'src/Host/CrateSync.Platform.Api'
-$modules = @(
-    'Tenancy', 'Catalog', 'TradingPartners', 'Warehousing',
-    'InboundLogistics', 'Inventory', 'Sales', 'Finance'
-)
-
-foreach ($module in $modules) {
-    $project = "src/Modules/$module/CrateSync.Platform.$module.Infrastructure"
-    dotnet ef database update --project $project --startup-project $api --context "${module}DbContext" -- --environment Development
-    if ($LASTEXITCODE -ne 0) { throw "Migration failed for $module" }
-}
+.\scripts\Update-Database.ps1
 ```
+
+The runner builds the solution and applies existing migrations sequentially for Tenancy, Identity, IdentityServer operational storage, Catalog, TradingPartners, Warehousing, InboundLogistics, Inventory, Sales, Finance and Invoicing. It uses the existing schema-specific migration history tables and stops on the first unsuccessful command. Previously completed contexts are not rolled back; rerun after resolving the error.
+
+To inspect migration status without applying updates:
+
+```powershell
+.\scripts\Update-Database.ps1 -Check
+```
+
+For a deployment, use PowerShell 7, the matching .NET SDK and EF CLI, and supply the target connection string securely through the environment:
+
+```powershell
+pwsh -NoProfile -File ./scripts/Update-Database.ps1 -Environment Production
+```
+
+Set `ConnectionStrings__CrateSync` explicitly for Staging or Production. Run this as a single deployment job before starting the new application version; do not run parallel migration jobs against the same database. Back up the target database and review migrations before deployment. The runner does not create new migrations or bootstrap users.
 
 For a single module, point `--project` at its Infrastructure project and keep the API as `--startup-project`. The following example uses Catalog. Use `migrations remove` only to discard a local migration that has not been shared or applied.
 
