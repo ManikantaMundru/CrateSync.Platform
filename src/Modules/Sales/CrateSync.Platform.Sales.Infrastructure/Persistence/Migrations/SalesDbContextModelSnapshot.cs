@@ -99,6 +99,8 @@ namespace CrateSync.Platform.Sales.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId", "Status");
 
+                    b.HasIndex("TenantId", "Status", "FulfilledAtUtc");
+
                     b.HasIndex("TenantId", "WarehouseId");
 
                     b.ToTable("SalesOrders", "sales");

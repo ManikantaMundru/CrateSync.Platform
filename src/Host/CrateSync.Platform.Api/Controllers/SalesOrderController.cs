@@ -457,27 +457,22 @@ public sealed class SalesOrderController(
         [FromQuery] Guid? customerId,
         CancellationToken cancellationToken)
     {
-        var result = await sender.Send(
-            new SearchSalesOrdersQuery(
-                status,
-                customerId),
-            cancellationToken);
-
-        if (await accessService.HasTenantWideReadAsync(
-                cancellationToken))
+        Guid[]? warehouseIds = null;
+        if (!await accessService.HasTenantWideReadAsync(cancellationToken))
         {
-            return Ok(result);
+            warehouseIds = (await accessService.GetAssignedWarehouseIdsAsync(cancellationToken))
+                .Distinct()
+                .ToArray();
+
+            if (warehouseIds.Length == 0)
+                return Ok(Array.Empty<SalesOrderSummaryResponse>());
         }
 
-        var assignedWarehouseIds =
-            await accessService.GetAssignedWarehouseIdsAsync(
-                cancellationToken);
+        var result = await sender.Send(
+            new SearchSalesOrdersQuery(status, customerId, warehouseIds),
+            cancellationToken);
 
-        return Ok(
-            result.Where(
-                x =>
-                    assignedWarehouseIds.Contains(
-                        x.WarehouseId)));
+        return Ok(result);
     }
 
     private async Task<IActionResult?>
