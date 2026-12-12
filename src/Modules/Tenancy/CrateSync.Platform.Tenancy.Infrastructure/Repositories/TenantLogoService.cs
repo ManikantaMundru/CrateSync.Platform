@@ -4,10 +4,6 @@ using CrateSync.Platform.Tenancy.Application.Abstractions;
 using CrateSync.Platform.Tenancy.Contracts;
 using CrateSync.Platform.Tenancy.Domain.Branding;
 using Dapper;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats;
-using SixLabors.ImageSharp.Formats.Png;
-using SixLabors.ImageSharp.PixelFormats;
 
 namespace CrateSync.Platform.Tenancy.Infrastructure.Repositories;
 
@@ -51,36 +47,13 @@ internal sealed class TenantLogoService(
         if (input.Length == 0)
             return "Select a non-empty image.";
 
-        byte[] bytes;
-        try
-        {
-            input.Position = 0;
-            var format = Image.DetectFormat(input);
-            if (format.Name.ToUpperInvariant() is not ("PNG" or "JPEG" or "WEBP"))
-                return "Only PNG, JPEG and WebP images are supported.";
+        cancellationToken.ThrowIfCancellationRequested();
+        var normalized = TenantLogoNormalizer.Normalize(input.ToArray());
+        if (normalized.Error is not null)
+            return normalized.Error;
 
-            input.Position = 0;
-            var info = Image.Identify(input);
-            if (info.Width > 2048 || info.Height > 2048 || info.Width <= 0 || info.Height <= 0)
-                return "The image must be at most 2048 by 2048 pixels.";
-
-            input.Position = 0;
-            var options = new DecoderOptions { MaxFrames = 1, SkipMetadata = true };
-            using var image = Image.Load<Rgba32>(options, input);
-            using var output = new MemoryStream();
-            await image.SaveAsPngAsync(output, new PngEncoder(), cancellationToken);
-
-            if (output.Length > TenantAsset.MaximumBytes)
-                return "The normalized image exceeds 2 MB. Please choose a smaller image.";
-
-            bytes = output.ToArray();
-        }
-        catch (Exception exception) when (exception is UnknownImageFormatException
-            or InvalidImageContentException or NotSupportedException or ArgumentException)
-        {
-            return "The selected file is not a valid supported image.";
-        }
-
+        var bytes = normalized.Content!;
+        cancellationToken.ThrowIfCancellationRequested();
         var hash = Convert.ToHexString(SHA256.HashData(bytes));
         const string sql = """
             UPDATE tenancy.TenantAssets WITH (UPDLOCK, SERIALIZABLE)
