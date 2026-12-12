@@ -20,9 +20,9 @@ public sealed class InventoryOriginJourneyTests(
 
         using var client = factory.CreateClient();
 
-        var sourceWarehouseId = Guid.NewGuid();
-        var destinationWarehouseId = Guid.NewGuid();
-        var productVarietyId = Guid.NewGuid();
+        var sourceWarehouseId = await JourneyTestData.CreateWarehouseAsync(factory);
+        var destinationWarehouseId = await JourneyTestData.CreateWarehouseAsync(factory);
+        var productVarietyId = (await JourneyTestData.CreateProductAsync(factory)).VarietyId;
 
         await JourneyTestData.SeedInventoryAsync(
             factory,
@@ -72,10 +72,23 @@ public sealed class InventoryOriginJourneyTests(
                     "ZA",
                     40,
                     "TRF-ORIGIN-001",
-                    null));
+                    null,
+                    TransportCompany: "Test transport",
+                    DriverName: "Test driver",
+                    DriverPhone: "+27 82 000 0000"));
 
         transferResponse.StatusCode.ShouldBe(
             HttpStatusCode.NoContent);
+
+        var reserved = await JourneyTestData.GetStockAsync(client, sourceWarehouseId, productVarietyId, "ZA");
+        reserved.OnHand.ShouldBe(100);
+        reserved.Reserved.ShouldBe(40);
+
+        (await client.PatchAsync($"/api/inventory/transfers/{transferId}/dispatch", null))
+            .EnsureSuccessStatusCode();
+        (await client.PatchAsJsonAsync($"/api/inventory/transfers/{transferId}/receive",
+            new { accepted = 40, damaged = 0, missing = 0, remarks = (string?)null }))
+            .EnsureSuccessStatusCode();
 
         var sourceZa =
             await JourneyTestData.GetStockAsync(

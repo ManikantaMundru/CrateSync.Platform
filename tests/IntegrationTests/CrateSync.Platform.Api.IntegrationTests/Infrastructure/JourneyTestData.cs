@@ -1,3 +1,8 @@
+using CrateSync.Platform.Catalog.Domain.Products;
+using CrateSync.Platform.Catalog.Infrastructure.Persistence;
+using CrateSync.Platform.Warehousing.Domain.Warehouses;
+using CrateSync.Platform.Warehousing.Domain.ValueObjects;
+using CrateSync.Platform.Warehousing.Infrastructure.Persistence;
 using CrateSync.Platform.Api.Requests.Sales;
 using CrateSync.Platform.Inventory.Application.Stock.GetStock;
 using CrateSync.Platform.Inventory.Domain.Stock;
@@ -13,6 +18,31 @@ namespace CrateSync.Platform.Api.IntegrationTests.Infrastructure;
 
 internal static class JourneyTestData
 {
+    public static async Task<Guid> CreateWarehouseAsync(CustomWebApplicationFactory factory)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<WarehousingDbContext>();
+        var warehouse = Warehouse.Create(factory.TenantId, "Test warehouse",
+            $"WH-{Guid.NewGuid():N}",
+            new WarehouseAddress("1 Test Street", null, "Cape Town", "Western Cape", "7441", "ZA"),
+            DateTimeOffset.UtcNow);
+        db.Warehouses.Add(warehouse);
+        await db.SaveChangesAsync(Xunit.TestContext.Current.CancellationToken);
+        return warehouse.Id.Value;
+    }
+
+    public static async Task<(Guid ProductId, Guid VarietyId)> CreateProductAsync(CustomWebApplicationFactory factory)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        var product = Product.Create(factory.TenantId, $"Test product {Guid.NewGuid():N}", now);
+        var variety = product.AddVariety("Test variety", now);
+        db.Products.Add(product);
+        await db.SaveChangesAsync(Xunit.TestContext.Current.CancellationToken);
+        return (product.Id.Value, variety.Value);
+    }
+
     public static async Task SeedInventoryAsync(
         CustomWebApplicationFactory factory,
         Guid warehouseId,

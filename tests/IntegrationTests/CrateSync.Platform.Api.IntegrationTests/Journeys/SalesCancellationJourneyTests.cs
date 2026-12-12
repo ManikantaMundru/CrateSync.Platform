@@ -17,8 +17,8 @@ public sealed class SalesCancellationJourneyTests(
 
         using var client = factory.CreateClient();
 
-        var warehouseId = Guid.NewGuid();
-        var productVarietyId = Guid.NewGuid();
+        var warehouseId = await JourneyTestData.CreateWarehouseAsync(factory);
+        var productVarietyId = (await JourneyTestData.CreateProductAsync(factory)).VarietyId;
 
         await JourneyTestData.SeedInventoryAsync(
             factory,

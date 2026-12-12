@@ -21,10 +21,9 @@ public sealed class InboundReceiptJourneyTests(
 
         using var client = factory.CreateClient();
 
-        var warehouseAId = Guid.NewGuid();
-        var warehouseBId = Guid.NewGuid();
-        var productId = Guid.NewGuid();
-        var productVarietyId = Guid.NewGuid();
+        var warehouseAId = await JourneyTestData.CreateWarehouseAsync(factory);
+        var warehouseBId = await JourneyTestData.CreateWarehouseAsync(factory);
+        var (productId, productVarietyId) = await JourneyTestData.CreateProductAsync(factory);
 
         var createResponse =
             await client.PostAsJsonAsync(
@@ -183,7 +182,7 @@ public sealed class InboundReceiptJourneyTests(
             await JourneyTestData.GetStockAsync(
                 client,
                 warehouseBId,
-                productVarietyId);
+                productVarietyId, batchId: lineId);
 
         stockB.OnHand.ShouldBe(25);
         stockB.BatchId.ShouldBe(lineId);
