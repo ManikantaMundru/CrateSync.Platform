@@ -24,3 +24,7 @@ QuestPDF and Duende IdentityServer retain their existing license requirements; t
 Run dotnet restore, dotnet build -c Release, dotnet test, and dotnet list package --vulnerable --include-transitive. Verify API startup, IdentityServer login/tenant selection, Swagger generation, logo upload for each supported format, malformed/oversized input, existing logo retrieval and PDF invoice rendering. Run logo tests on Windows and the target Linux deployment runtime. Review all new native transitive dependencies and license notices before shipping.
 
 The authoring environment did not execute restore, build, tests or runtime checks; the security fixes target the reported advisories, not a guarantee that the full dependency graph has no vulnerabilities.
+
+## Test runner
+
+The repository uses xUnit v3 with Microsoft.Testing.Platform. Root global.json selects MTP for dotnet test on .NET 10/11 SDKs without pinning an SDK version. Explicitly pin Microsoft.Extensions.Identity.Core 10.0.16 for GHSA-fq9x-gv3c-8fxr as well. Verify restore and test execution on the actual PR branch.
