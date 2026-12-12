@@ -13,8 +13,27 @@ export const useAuthStore =
     const loading = ref(false)
 
 
+    let initializeRequest: Promise<void> | null = null
+    let meRequest: Promise<void> | null = null
+    let meVersion = -1
+    let generation = 0
+
+    function clearSession() {
+      generation++
+      meRequest = null
+      initializeRequest = null
+      me.value = null
+      user.value = null
+      initialized.value = false
+      loading.value = false
+    }
+
+    authService.onUserUnloaded(clearSession)
+
     authService.onUserLoaded(
       (loadedUser) => {
+        if (user.value && user.value.profile.sub !== loadedUser.profile.sub)
+          clearSession()
         user.value = loadedUser
       },
     )
@@ -31,43 +50,57 @@ export const useAuthStore =
         'SuperAdmin',
     )
 
-    async function initialize() {
-      if (initialized.value)
-        return
+    function initialize(): Promise<void> {
+      if (initializeRequest) return initializeRequest
+      if (initialized.value) return Promise.resolve()
 
+      const current = generation
       loading.value = true
-
-      try {
-        user.value =
-          await authService.getUser()
-
-        if (
-          user.value &&
-          !user.value.expired
-        ) {
-          me.value =
-            await apiFetch<MeResponse>(
-              '/api/me',
-            )
+      const request = (async () => {
+        const stored = await authService.getUser()
+        if (current !== generation) return
+        user.value = stored
+        if (stored && !stored.expired)
+          await refreshMe()
+        if (current === generation)
+          initialized.value = true
+      })().finally(() => {
+        if (initializeRequest === request) {
+          initializeRequest = null
+          loading.value = false
         }
-      } finally {
-        initialized.value = true
-        loading.value = false
-      }
+      })
+      initializeRequest = request
+      return request
     }
 
-    async function refreshMe() {
-      me.value =
-        await apiFetch<MeResponse>(
-          '/api/me',
-        )
+    function refreshMe(): Promise<void> {
+      const version = authService.sessionVersion
+      if (meRequest && meVersion === version) return meRequest
+
+      const current = generation
+      const request = apiFetch<MeResponse>('/api/me').then(result => {
+        if (current !== generation || version !== authService.sessionVersion)
+          return
+        if (user.value?.profile.sub !== result.userId)
+          throw new Error('Authenticated user context changed.')
+        me.value = result
+      }).finally(() => {
+        if (meRequest === request) meRequest = null
+      })
+      meVersion = version
+      meRequest = request
+      return request
     }
 
     async function completeLogin() {
-      user.value =
-        await authService.completeLogin()
-
+      clearSession()
+      const current = generation
+      user.value = await authService.completeLogin()
+      if (current !== generation) return
       await refreshMe()
+      if (current === generation)
+        initialized.value = true
     }
 
     function login(returnPath = '/') {
@@ -75,6 +108,7 @@ export const useAuthStore =
     }
 
     function logout() {
+      clearSession()
       return authService.logout()
     }
 

@@ -11,7 +11,7 @@ import {
   CModalBody,
   CModalFooter,
 } from '@coreui/vue'
-import { apiFetch } from '@/services/api'
+import { apiFetch, apiReference } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
 import { countries } from '@/data/countries'
 import TradingPartnerPager from '@/components/trading-partners/TradingPartnerPager.vue'
@@ -523,7 +523,7 @@ async function handleTransferCompleted(
 }
 
 async function loadReferenceData() {
-  warehouses.value = await apiFetch<WarehouseSummary[]>('/api/Warehouse')
+  warehouses.value = await apiReference<WarehouseSummary[]>('/api/Warehouse')
 }
 
 async function loadStock() {

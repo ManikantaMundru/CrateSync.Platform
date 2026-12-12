@@ -15,6 +15,10 @@ export async function apiResponse(
     )
   }
 
+  return sendAuthenticated(path, user.access_token, init, allowNotFound)
+}
+
+async function sendAuthenticated(path: string, token: string, init?: RequestInit, allowNotFound = false): Promise<Response> {
   const response = await fetch(
     `${appConfig.apiBaseUrl}${path}`,
     {
@@ -22,7 +26,7 @@ export async function apiResponse(
       headers: {
         Accept: 'application/json',
         Authorization:
-          `Bearer ${user.access_token}`,
+          `Bearer ${token}`,
         ...(init?.headers ?? {}),
       },
     },
@@ -43,6 +47,39 @@ export async function apiResponse(
   }
 
   return response
+}
+
+// Share only explicitly opted-in, in-flight reference reads. No completed
+// response cache: mutations and subsequent navigations still read fresh data.
+const referencePaths = new Set(['/api/Warehouse'])
+const referenceRequests = new Map<string, Promise<unknown>>()
+
+export async function apiReference<T>(path: string): Promise<T> {
+  if (!referencePaths.has(path))
+    throw new Error('Unsupported reference-data path.')
+
+  const version = authService.sessionVersion
+  const user = await authService.getValidUser()
+  if (!user || user.expired || version !== authService.sessionVersion)
+    throw new Error('No valid access token is available.')
+
+  // Token identity isolates all tenant and permission contexts, including
+  // automatic renewal. Never persist or log this key.
+  const key = JSON.stringify([version, user.access_token, path])
+  const existing = referenceRequests.get(key)
+  if (existing) return existing as Promise<T>
+
+  const request = sendAuthenticated(path, user.access_token)
+    .then(response => response.json() as Promise<T>)
+    .then(result => {
+    if (version !== authService.sessionVersion)
+      throw new Error('Reference-data session changed.')
+    return result
+  }).finally(() => {
+    if (referenceRequests.get(key) === request) referenceRequests.delete(key)
+  })
+  referenceRequests.set(key, request)
+  return request
 }
 
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {

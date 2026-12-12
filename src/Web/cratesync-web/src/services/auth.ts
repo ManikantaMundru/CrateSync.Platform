@@ -26,7 +26,26 @@ const userManager = new UserManager({
   }),
 })
 
+let renewal: Promise<User | null> | null = null
+let sessionVersion = 0
+
+function invalidateSession() {
+  sessionVersion++
+  renewal = null
+}
+
+userManager.events.addUserUnloaded(invalidateSession)
+
 export const authService = {
+  onUserUnloaded(callback: () => void): () => void {
+    userManager.events.addUserUnloaded(callback)
+    return () => userManager.events.removeUserUnloaded(callback)
+  },
+
+  get sessionVersion(): number {
+    return sessionVersion
+  },
+
   getUser(): Promise<User | null> {
     return userManager.getUser()
   },
@@ -43,21 +62,27 @@ export const authService = {
   },
 
   async getValidUser(): Promise<User | null> {
+    const version = sessionVersion
     const user = await userManager.getUser()
+    if (version !== sessionVersion) return null
 
-    if (
-      user &&
-      !user.expired &&
-      (user.expires_in ?? 0) > 30
-    ) {
+    if (user && !user.expired && (user.expires_in ?? 0) > 30)
       return user
+
+    if (!renewal) {
+      const request = userManager.signinSilent()
+        .catch(async () => {
+          const current = await userManager.getUser()
+          return current && !current.expired ? current : null
+        })
+        .then(current => version === sessionVersion ? current : null)
+        .finally(() => {
+          if (renewal === request) renewal = null
+        })
+      renewal = request
     }
 
-    try {
-      return await userManager.signinSilent()
-    } catch {
-      return user
-    }
+    return renewal
   },
 
   async completeSilentLogin(): Promise<void> {
@@ -65,6 +90,7 @@ export const authService = {
   },
 
   login(returnPath = '/'): Promise<void> {
+    invalidateSession()
     sessionStorage.setItem(
       postSessionPathKey,
       returnPath,
@@ -74,6 +100,7 @@ export const authService = {
   },
 
   async completeLogin(): Promise<User> {
+    invalidateSession()
     const user =
       await userManager.signinRedirectCallback()
 
@@ -81,6 +108,7 @@ export const authService = {
   },
 
   logout(): Promise<void> {
+    invalidateSession()
     return userManager.signoutRedirect()
   },
 
@@ -89,6 +117,7 @@ export const authService = {
     superAdmin: boolean,
     returnPath: string,
   ): void {
+    invalidateSession()
     sessionStorage.setItem(
       postSessionPathKey,
       returnPath,
@@ -120,6 +149,7 @@ export const authService = {
   },
 
   exitTenant(returnPath = '/'): void {
+    invalidateSession()
     sessionStorage.setItem(
       postSessionPathKey,
       returnPath,
@@ -142,6 +172,7 @@ export const authService = {
   },
 
   refreshAfterSessionChange(): Promise<void> {
+    invalidateSession()
     return userManager.signinRedirect()
   },
 

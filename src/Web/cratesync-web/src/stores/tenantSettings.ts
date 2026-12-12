@@ -23,9 +23,14 @@ export const useTenantSettingsStore = defineStore('tenantSettings', () => {
   let version = 0
   let pending: Promise<TenantSettingsResponse> | null = null
   let pendingTenant = ''
+  let settingsExpiresAt = 0
+  let preferencesExpiresAt = 0
+  const ttlMs = 60_000
 
   function clear() {
     version++
+    settingsExpiresAt = 0
+    preferencesExpiresAt = 0
     preferences.value = null
     settings.value = null
     pending = null
@@ -39,7 +44,7 @@ export const useTenantSettingsStore = defineStore('tenantSettings', () => {
 
   async function getSettings(tenantId: string, force = false): Promise<TenantSettingsResponse> {
     if (!isCurrent(tenantId)) throw new Error('Tenant context changed.')
-    if (!force && settings.value?.tenantId.toLowerCase() === tenantId.toLowerCase())
+    if (!force && Date.now() < settingsExpiresAt && settings.value?.tenantId.toLowerCase() === tenantId.toLowerCase())
       return settings.value
     if (!force && pending && pendingTenant === tenantId) return pending
 
@@ -48,6 +53,8 @@ export const useTenantSettingsStore = defineStore('tenantSettings', () => {
       if (request !== version || !isCurrent(tenantId) || result.tenantId.toLowerCase() !== tenantId.toLowerCase())
         throw new Error('Tenant settings request is no longer current.')
       settings.value = result
+      settingsExpiresAt = Date.now() + ttlMs
+      preferencesExpiresAt = settingsExpiresAt
       preferences.value = {
         tenantId: result.tenantId,
         ...result.regional,
@@ -70,12 +77,14 @@ export const useTenantSettingsStore = defineStore('tenantSettings', () => {
   let pendingPreferences: Promise<void> | null = null
   async function load(tenantId: string, force = false) {
     if (!isCurrent(tenantId)) return
-    if (!force && preferences.value?.tenantId.toLowerCase() === tenantId.toLowerCase()) return
+    if (!force && Date.now() < preferencesExpiresAt && preferences.value?.tenantId.toLowerCase() === tenantId.toLowerCase()) return
     if (!force && pendingPreferences) return pendingPreferences
     const request = version
     const promise = apiFetch<TenantPreferences>('/api/tenant/preferences').then(result => {
-      if (request === version && isCurrent(tenantId) && result.tenantId.toLowerCase() === tenantId.toLowerCase())
+      if (request === version && isCurrent(tenantId) && result.tenantId.toLowerCase() === tenantId.toLowerCase()) {
         preferences.value = result
+        preferencesExpiresAt = Date.now() + ttlMs
+      }
     }).finally(() => {
       if (pendingPreferences === promise) pendingPreferences = null
     })
@@ -94,11 +103,14 @@ export const useTenantSettingsStore = defineStore('tenantSettings', () => {
     if (request !== version || !isCurrent(tenantId)) return
     // Invalidate the shared snapshot, then load normalized values once.
     settings.value = null
+    settingsExpiresAt = 0
+    preferencesExpiresAt = 0
     await getSettings(tenantId, true)
   }
 
   watch(() => [auth.isAuthenticated, auth.me?.userId, auth.me?.currentTenant?.tenantId,
-    auth.me?.currentTenant?.accessMode, auth.me?.currentTenant?.roles.join('|')], clear, { flush: 'sync' })
+    auth.me?.currentTenant?.accessMode, auth.me?.currentTenant?.roles.join('|'),
+    auth.me?.currentTenant?.warehouses.map(w => `${w.warehouseId}:${w.role}`).sort().join('|')], clear, { flush: 'sync' })
 
   function terminology(key: TerminologyKey) {
     return resolveTerminology(key, preferences.value?.terminology)
