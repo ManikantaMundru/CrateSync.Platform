@@ -1,3 +1,10 @@
+using CrateSync.Platform.Catalog.Infrastructure.Persistence;
+using CrateSync.Platform.Warehousing.Infrastructure.Persistence;
+using CrateSync.Platform.TradingPartners.Infrastructure.Persistence;
+using CrateSync.Platform.Tenancy.Infrastructure.Persistence;
+using CrateSync.Platform.Finance.Infrastructure.Persistence;
+using CrateSync.Platform.Invoicing.Infrastructure.Persistence;
+using CrateSync.Platform.Identity.Infrastructure.Persistence;
 using CrateSync.Platform.Api.Authorization;
 using CrateSync.Platform.Api.IntegrationTests.Infrastructure;
 using CrateSync.Platform.BuildingBlocks.Application;
@@ -159,6 +166,9 @@ public sealed class CustomWebApplicationFactory
             DELETE FROM logistics.RegulatorySamples;
             DELETE FROM logistics.InboundShipmentLines;
             DELETE FROM logistics.InboundShipments;
+            DELETE FROM catalog.ProductVarieties;
+            DELETE FROM catalog.Products;
+            DELETE FROM warehousing.Warehouses;
             """);
     }
 
@@ -227,6 +237,22 @@ public sealed class CustomWebApplicationFactory
             VerifyTestDatabase(inventory);
             VerifyTestDatabase(sales);
 
+            // Initialize every API-owned schema, including reference data and
+            // Finance credit policies used by Sales confirmation.
+            DbContext[] prerequisites =
+            [
+                scope.ServiceProvider.GetRequiredService<TenancyDbContext>(),
+                scope.ServiceProvider.GetRequiredService<CrateSyncIdentityDbContext>(),
+                scope.ServiceProvider.GetRequiredService<CatalogDbContext>(),
+                scope.ServiceProvider.GetRequiredService<TradingPartnersDbContext>(),
+                scope.ServiceProvider.GetRequiredService<WarehousingDbContext>()
+            ];
+            foreach (var context in prerequisites)
+            {
+                VerifyTestDatabase(context);
+                await context.Database.MigrateAsync();
+            }
+
             await logistics.Database.MigrateAsync();
             // Inventory origin must exist before Sales origin backfill; Sales batch
             // snapshots must exist before Inventory legacy reconciliation.
@@ -240,6 +266,13 @@ public sealed class CustomWebApplicationFactory
 
             await sales.Database.MigrateAsync();
             await inventory.Database.MigrateAsync();
+
+            var finance = scope.ServiceProvider.GetRequiredService<FinanceDbContext>();
+            var invoicing = scope.ServiceProvider.GetRequiredService<InvoicingDbContext>();
+            VerifyTestDatabase(finance);
+            VerifyTestDatabase(invoicing);
+            await finance.Database.MigrateAsync();
+            await invoicing.Database.MigrateAsync();
 
             await using (var connection = await scope.ServiceProvider
                 .GetRequiredService<ISqlConnectionFactory>()

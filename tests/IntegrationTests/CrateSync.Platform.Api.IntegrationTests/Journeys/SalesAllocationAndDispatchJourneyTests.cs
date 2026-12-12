@@ -17,8 +17,8 @@ public sealed class SalesAllocationAndDispatchJourneyTests(
 
         using var client = factory.CreateClient();
 
-        var warehouseId = Guid.NewGuid();
-        var productVarietyId = Guid.NewGuid();
+        var warehouseId = await JourneyTestData.CreateWarehouseAsync(factory);
+        var productVarietyId = (await JourneyTestData.CreateProductAsync(factory)).VarietyId;
 
         await JourneyTestData.SeedInventoryAsync(
             factory,
@@ -119,9 +119,9 @@ public sealed class SalesAllocationAndDispatchJourneyTests(
 
         using var client = factory.CreateClient();
 
-        var warehouseId = Guid.NewGuid();
-        var varietyA = Guid.NewGuid();
-        var varietyB = Guid.NewGuid();
+        var warehouseId = await JourneyTestData.CreateWarehouseAsync(factory);
+        var varietyA = (await JourneyTestData.CreateProductAsync(factory)).VarietyId;
+        var varietyB = (await JourneyTestData.CreateProductAsync(factory)).VarietyId;
 
         await JourneyTestData.SeedInventoryAsync(
             factory,
