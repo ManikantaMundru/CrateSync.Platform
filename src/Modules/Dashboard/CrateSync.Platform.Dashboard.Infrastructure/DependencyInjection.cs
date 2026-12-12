@@ -1,3 +1,4 @@
+using CrateSync.Platform.Dashboard.Application.Alerts.GetOperationalAlerts;
 using CrateSync.Platform.Dashboard.Application.Abstractions;
 using CrateSync.Platform.Dashboard.Application.Operations.GetOperations;
 using CrateSync.Platform.Dashboard.Infrastructure.Read;
@@ -11,6 +12,7 @@ public static class DependencyInjection
     public static IServiceCollection AddDashboardInfrastructure(this IServiceCollection services)
     {
         services.AddScoped<IDashboardReadService, DashboardReadService>();
+        services.AddScoped<IOperationalAlertsReader, OperationalAlertsReader>();
         services.AddScoped<IDashboardOperationsReadService, DashboardOperationsReadService>();
         services.AddScoped<IWarehouseDashboardReadService, WarehouseDashboardReadService>();
         services.AddScoped<IFinanceDashboardDetailsReader, FinanceDashboardDetailsReader>();

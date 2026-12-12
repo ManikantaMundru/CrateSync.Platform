@@ -6,6 +6,7 @@ import {
 } from '@/services/dashboardPreferences'
 import { requiredReportGroups, capabilitySignature, type DashboardReportGroup } from '@/services/dashboardRequestPlan'
 import { useAuthStore } from '@/stores/auth'
+import OperationalAlertsPanel from '@/components/dashboard/OperationalAlertsPanel.vue'
 import DashboardMetricCard from '@/components/dashboard/DashboardMetricCard.vue'
 import DashboardWidget from '@/components/dashboard/DashboardWidget.vue'
 import DashboardBarTable from '@/components/dashboard/DashboardBarTable.vue'
@@ -566,6 +567,12 @@ onBeforeUnmount(() => {
     </div>
     <p v-if="busy && !overview" class="small mb-0" role="status">Loading dashboard…</p>
     <template v-if="overview">
+      <OperationalAlertsPanel
+        v-if="storageKey && capabilities"
+        :key="JSON.stringify([storageKey, lastAccessSignature, filter.warehouseId])"
+        :warehouse-id="filter.warehouseId"
+        :refreshing="refreshing"
+      />
       <div class="dashboard-kpis">
         <DashboardMetricCard :interactive="reportOptions.some(option => option.value === ('orders'))" @activate="openMetric('orders')" label="Fulfilled orders" :value="overview.orders.fulfilled" description="Selected period" />
         <DashboardMetricCard :interactive="reportOptions.some(option => option.value === ('orders'))" @activate="openMetric('orders')" label="Awaiting dispatch" :value="overview.orders.awaitingDispatch" description="Current" />
