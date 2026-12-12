@@ -1,3 +1,4 @@
+using CrateSync.Platform.Dashboard.Application.Alerts.GetOperationalAlerts;
 using CrateSync.Platform.Api.Orchestration;
 using CrateSync.Platform.Finance.Application.Profitability;
 using CrateSync.Platform.Finance.Application.CashFlow;
@@ -46,6 +47,32 @@ public sealed class DashboardController(
         return Ok(new DashboardCapabilities(scope.TenantWide, canCollect, canViewFinance,
             warehouses, zone.Id, preferences?.BaseCurrency, await CanViewOperationsAsync(scope, cancellationToken),
             await GetAdministeredWarehousesAsync(scope, warehouses, cancellationToken)));
+    }
+
+    [HttpGet("alerts")]
+    public async Task<IActionResult> Alerts(
+        Guid? warehouseId,
+        CancellationToken cancellationToken)
+    {
+        var scope = await GetScopeAsync(cancellationToken);
+        if (scope is null)
+            return Forbid();
+
+        if (warehouseId.HasValue)
+        {
+            var warehouses = await readService.GetWarehousesAsync(scope, cancellationToken);
+            if (!warehouses.Any(warehouse => warehouse.Id == warehouseId.Value))
+                return Forbid();
+
+            scope = scope.Restrict(warehouseId.Value);
+        }
+
+        var includeCollections = await CanViewCollectionsAsync(scope, cancellationToken);
+        Response.Headers.CacheControl = "no-store";
+
+        return Ok(await sender.Send(
+            new GetOperationalAlertsQuery(scope, includeCollections, clock.GetUtcNow()),
+            cancellationToken));
     }
 
     [HttpGet("overview")]
