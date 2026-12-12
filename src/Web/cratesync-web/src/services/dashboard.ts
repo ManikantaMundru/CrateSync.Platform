@@ -198,3 +198,18 @@ export interface FinanceDashboardDetails {
   payableInvoiceAge: FinanceAgeingRow[]
   supplierInvoices: FinanceInvoiceAttention[]
 }
+
+export interface OperationalAlerts {
+  asOfUtc: string
+  ageingStockBalances: number
+  unavailableStockBalances: number
+  awaitingDispatch: number
+  awaitingReceipt: number
+  overdueInvoices: number | null
+}
+
+export function getOperationalAlerts(warehouseId: string, signal: AbortSignal) {
+  const query = new URLSearchParams()
+  if (warehouseId) query.set('warehouseId', warehouseId)
+  return apiFetch<OperationalAlerts>('/api/dashboard/alerts?' + query, { signal })
+}
