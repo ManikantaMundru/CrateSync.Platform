@@ -84,11 +84,19 @@ public sealed class InventoryOriginJourneyTests(
         reserved.OnHand.ShouldBe(100);
         reserved.Reserved.ShouldBe(40);
 
-        (await client.PatchAsync($"/api/inventory/transfers/{transferId}/dispatch", null))
-            .EnsureSuccessStatusCode();
-        (await client.PatchAsJsonAsync($"/api/inventory/transfers/{transferId}/receive",
-            new { accepted = 40, damaged = 0, missing = 0, remarks = (string?)null }))
-            .EnsureSuccessStatusCode();
+        var dispatch = await client.PatchAsync(
+            $"/api/inventory/transfers/{transferId}/dispatch",
+            null,
+            TestContext.Current.CancellationToken);
+        dispatch.StatusCode.ShouldBe(HttpStatusCode.NoContent,
+            await dispatch.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        var receive = await client.PatchAsJsonAsync(
+            $"/api/inventory/transfers/{transferId}/receive",
+            new { accepted = 40, damaged = 0, missing = 0, remarks = (string?)null },
+            TestContext.Current.CancellationToken);
+        receive.StatusCode.ShouldBe(HttpStatusCode.NoContent,
+            await receive.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
 
         var sourceZa =
             await JourneyTestData.GetStockAsync(
