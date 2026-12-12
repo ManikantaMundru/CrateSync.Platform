@@ -22,6 +22,11 @@ internal sealed class AlwaysActiveTenantReadService
             Array.Empty<TenantSummaryResponse>());
     }
 
+    public Task<IReadOnlyCollection<TenantSummaryResponse>> GetManyAsync(
+        IReadOnlyCollection<Guid> tenantIds,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyCollection<TenantSummaryResponse>>(Array.Empty<TenantSummaryResponse>());
+
     public Task<bool> IsActiveAsync(
         Guid tenantId,
         CancellationToken cancellationToken = default)

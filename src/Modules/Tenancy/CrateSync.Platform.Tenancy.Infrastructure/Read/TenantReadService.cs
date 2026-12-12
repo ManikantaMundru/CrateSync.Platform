@@ -86,6 +86,33 @@ internal sealed class TenantReadService(
         return rows.AsList();
     }
 
+    public async Task<IReadOnlyCollection<TenantSummaryResponse>> GetManyAsync(
+        IReadOnlyCollection<Guid> tenantIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (tenantIds.Count == 0)
+            return Array.Empty<TenantSummaryResponse>();
+
+        const string sql = """
+            SELECT t.Id, t.Name,
+                CASE t.Status WHEN 1 THEN 'Active' WHEN 2 THEN 'Inactive' END AS Status,
+                t.UpdatedAtUtc
+            FROM tenancy.Tenants t
+            INNER JOIN tenancy.TenantSettings s ON s.TenantId = t.Id
+            WHERE t.Id IN (
+                SELECT TRY_CONVERT(uniqueidentifier, [value])
+                FROM OPENJSON(@TenantIdsJson)
+            );
+            """;
+
+        await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken);
+        var rows = await connection.QueryAsync<TenantSummaryResponse>(new CommandDefinition(
+            sql,
+            new { TenantIdsJson = System.Text.Json.JsonSerializer.Serialize(tenantIds.Distinct()) },
+            cancellationToken: cancellationToken));
+        return rows.AsList();
+    }
+
     public async Task<bool> IsActiveAsync(
         Guid tenantId,
         CancellationToken cancellationToken = default)

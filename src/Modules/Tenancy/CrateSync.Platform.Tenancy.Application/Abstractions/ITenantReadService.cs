@@ -13,6 +13,10 @@ public interface ITenantReadService
         bool? isActive,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyCollection<TenantSummaryResponse>> GetManyAsync(
+        IReadOnlyCollection<Guid> tenantIds,
+        CancellationToken cancellationToken = default);
+
     Task<bool> IsActiveAsync(
         Guid tenantId,
         CancellationToken cancellationToken = default);

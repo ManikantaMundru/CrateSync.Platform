@@ -17,7 +17,8 @@ public interface IFinanceReadService
         Guid tenantId,
         InvoiceStatus? status,
         Guid? customerId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        Guid[]? warehouseIds = null);
 
     Task<SupplierInvoiceResponse?> GetSupplierInvoiceAsync(
         Guid tenantId,
