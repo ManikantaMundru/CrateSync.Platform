@@ -13,6 +13,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using CrateSync.Platform.BuildingBlocks.Application.Persistence;
 
 namespace CrateSync.Platform.Api.IntegrationTests;
 
@@ -47,6 +49,24 @@ public sealed class CustomWebApplicationFactory
 
     public string ConnectionString { get; }
 
+    protected override IHost CreateHost(IHostBuilder builder)
+    {
+        // Minimal hosting reads connection strings before ConfigureWebHost's
+        // application configuration callbacks run. DeferredHostBuilder forwards
+        // host configuration as entry-point arguments, making these values available early.
+        builder.ConfigureHostConfiguration(configuration =>
+            configuration.AddInMemoryCollection(TestConfiguration()));
+
+        return base.CreateHost(builder);
+    }
+
+    private Dictionary<string, string?> TestConfiguration() => new()
+    {
+        ["Outbox:Enabled"] = "false",
+        ["ConnectionStrings:Database"] = ConnectionString,
+        ["ConnectionStrings:CrateSync"] = ConnectionString
+    };
+
     protected override void ConfigureWebHost(
         IWebHostBuilder builder)
     {
@@ -55,15 +75,7 @@ public sealed class CustomWebApplicationFactory
         builder.ConfigureAppConfiguration(
             (_, configurationBuilder) =>
             {
-                configurationBuilder.AddInMemoryCollection(
-                    new Dictionary<string, string?>
-                    {
-                        ["Outbox:Enabled"] = "false",
-                        ["ConnectionStrings:Database"] =
-                            ConnectionString,
-                        ["ConnectionStrings:CrateSync"] =
-                            ConnectionString
-                    });
+                configurationBuilder.AddInMemoryCollection(TestConfiguration());
             });
 
         builder.ConfigureServices(services =>
@@ -117,6 +129,10 @@ public sealed class CustomWebApplicationFactory
             scope.ServiceProvider
                 .GetRequiredService<InboundLogisticsDbContext>();
 
+        VerifyTestDatabase(sales);
+        VerifyTestDatabase(inventory);
+        VerifyTestDatabase(logistics);
+
         await sales.Database.ExecuteSqlRawAsync(
             """
             DELETE FROM sales.OutboxMessages;
@@ -150,6 +166,7 @@ public sealed class CustomWebApplicationFactory
                     scope.ServiceProvider
                         .GetRequiredService<SalesDbContext>();
 
+                VerifyTestDatabase(sales);
                 sales.Database.EnsureDeleted();
             }
             catch
@@ -161,6 +178,21 @@ public sealed class CustomWebApplicationFactory
         }
 
         base.Dispose(disposing);
+    }
+
+    private void VerifyTestDatabase(DbContext context) =>
+        VerifyConnectionString(context.Database.GetDbConnection().ConnectionString);
+
+    private void VerifyConnectionString(string connectionString)
+    {
+        var expected = new SqlConnectionStringBuilder(ConnectionString);
+        var actual = new SqlConnectionStringBuilder(connectionString);
+        if (!expected.InitialCatalog.StartsWith("CrateSyncTests_", StringComparison.Ordinal) ||
+            !string.Equals(expected.InitialCatalog, actual.InitialCatalog, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(expected.DataSource, actual.DataSource, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Integration tests must use their dedicated generated test database.");
+        }
     }
 
     private async Task EnsureInitializedAsync()
@@ -177,20 +209,26 @@ public sealed class CustomWebApplicationFactory
 
             using var scope = Services.CreateScope();
 
-            await scope.ServiceProvider
-                .GetRequiredService<InboundLogisticsDbContext>()
-                .Database
-                .MigrateAsync();
+            var logistics = scope.ServiceProvider.GetRequiredService<InboundLogisticsDbContext>();
+            var inventory = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+            var sales = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
 
-            await scope.ServiceProvider
-                .GetRequiredService<InventoryDbContext>()
-                .Database
-                .MigrateAsync();
+            // Fail closed before migrations, resets or deletion if configuration
+            // unexpectedly resolves to any database other than this factory's.
+            VerifyTestDatabase(logistics);
+            VerifyTestDatabase(inventory);
+            VerifyTestDatabase(sales);
 
-            await scope.ServiceProvider
-                .GetRequiredService<SalesDbContext>()
-                .Database
-                .MigrateAsync();
+            await logistics.Database.MigrateAsync();
+            await inventory.Database.MigrateAsync();
+            await sales.Database.MigrateAsync();
+
+            await using (var connection = await scope.ServiceProvider
+                .GetRequiredService<ISqlConnectionFactory>()
+                .OpenConnectionAsync())
+            {
+                VerifyConnectionString(connection.ConnectionString);
+            }
 
             _initialized = true;
         }

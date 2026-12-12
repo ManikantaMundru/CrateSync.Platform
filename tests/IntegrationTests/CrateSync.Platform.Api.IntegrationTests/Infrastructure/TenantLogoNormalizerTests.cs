@@ -44,7 +44,8 @@ public sealed class TenantLogoNormalizerTests
         var result = TenantLogoNormalizer.Normalize(source);
 
         result.Content.ShouldBeNull();
-        result.Error.ShouldContain("2048");
+        result.Error.ShouldNotBeNull();
+        result.Error!.ShouldContain("2048");
     }
 
     [Fact]
