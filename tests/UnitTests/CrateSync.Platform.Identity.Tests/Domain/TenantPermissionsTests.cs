@@ -6,6 +6,16 @@ namespace CrateSync.Platform.Identity.Tests.Domain;
 
 public sealed class TenantPermissionsTests
 {
+    [Theory]
+    [InlineData(TenantRole.TenantOwner, true)]
+    [InlineData(TenantRole.TenantAdmin, false)]
+    [InlineData(TenantRole.Finance, false)]
+    [InlineData(TenantRole.Viewer, false)]
+    public void Activity_history_is_reserved_for_tenant_owners(TenantRole role, bool expected)
+    {
+        TenantPermissions.Grants([role], TenantPermission.ViewActivityHistory).ShouldBe(expected);
+    }
+
     [Fact]
     public void Owner_has_all_defined_permissions()
     {

@@ -146,6 +146,21 @@ namespace CrateSync.Platform.Tenancy.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
+            modelBuilder.Entity("CrateSync.Platform.Tenancy.Infrastructure.Persistence.Activity.ActivityEntry", b =>
+                {
+                    b.Property<Guid>("Id").HasColumnType("uniqueidentifier");
+                    b.Property<Guid>("TenantId").HasColumnType("uniqueidentifier");
+                    b.Property<Guid>("ActorId").HasColumnType("uniqueidentifier");
+                    b.Property<DateTimeOffset>("OccurredAtUtc").HasColumnType("datetimeoffset");
+                    b.Property<string>("Operation").IsRequired().HasMaxLength(200).HasColumnType("nvarchar(200)");
+                    b.Property<string>("Method").IsRequired().HasMaxLength(10).HasColumnType("nvarchar(10)");
+                    b.Property<int>("StatusCode").HasColumnType("int");
+                    b.Property<string>("CorrelationId").IsRequired().HasMaxLength(128).HasColumnType("nvarchar(128)");
+                    b.HasKey("Id");
+                    b.HasIndex("TenantId", "OccurredAtUtc", "Id");
+                    b.ToTable("ActivityEntries", "tenancy");
+                });
+
 #pragma warning restore 612, 618
         }
     }
