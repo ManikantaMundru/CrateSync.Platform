@@ -31,5 +31,13 @@ public sealed class ReportsDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("TenantId", "NormalizedEmail").IsUnique();
                 b.ToTable("Recipients", "reports");
             });
+            modelBuilder.Entity("CrateSync.Platform.Reports.Infrastructure.Persistence.ReportEmailPreference", b =>
+            {
+                b.Property<Guid>("TenantId").ValueGeneratedNever().HasColumnType("uniqueidentifier");
+                b.Property<bool>("Enabled").HasColumnType("bit");
+                b.Property<DateTimeOffset>("UpdatedAtUtc").HasColumnType("datetimeoffset");
+                b.HasKey("TenantId");
+                b.ToTable("EmailPreferences", "reports");
+            });
     }
 }
