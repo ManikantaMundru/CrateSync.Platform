@@ -11,7 +11,9 @@ public sealed class ReportWorkbook : IReportWorkbook
         var sheet = workbook.Worksheets.Add("Report");
         var columns = result.Report.Columns;
         sheet.Cell(1, 1).Value = result.Report.Title;
-        sheet.Range(1, 1, 1, columns.Count).Merge().Style.Font.SetBold().Font.SetFontSize(18);
+        var title = sheet.Range(1, 1, 1, columns.Count).Merge();
+        title.Style.Font.Bold = true;
+        title.Style.Font.FontSize = 18;
         sheet.Cell(2, 1).Value = result.Report.Description;
         sheet.Range(2, 1, 2, columns.Count).Merge();
         sheet.Cell(3, 1).Value = $"Generated UTC: {result.AsOfUtc:u}";
