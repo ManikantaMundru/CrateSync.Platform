@@ -145,6 +145,7 @@ builder.Services.AddSalesApplication();
 builder.Services.AddSalesInfrastructure(builder.Configuration);
 builder.Services.AddHostedService<OutboxWorker>();
 builder.Services.AddHostedService<OutboxRetentionWorker>();
+builder.Services.AddHostedService<DailyReportWorker>();
 
 builder.Services.AddScoped<ProfitabilityReportService>();
 builder.Services.AddDashboardApplication();
