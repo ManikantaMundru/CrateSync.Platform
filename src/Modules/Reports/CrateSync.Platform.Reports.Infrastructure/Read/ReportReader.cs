@@ -26,9 +26,8 @@ public sealed class ReportReader(ISqlConnectionFactory connectionFactory) : IRep
                 filter.AsOfUtc, Limit = MaximumRows + 1 },
             commandTimeout: 60, cancellationToken: cancellationToken));
 
-        var rows = records.Select(record =>
+        var rows = records.Cast<IDictionary<string, object>>().Select(values =>
         {
-            var values = (IDictionary<string, object>)record;
             return report.Columns.Select(column => values[column.Key]).ToArray();
         }).ToArray();
 
