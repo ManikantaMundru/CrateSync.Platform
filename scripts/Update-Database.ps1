@@ -128,9 +128,81 @@ try {
 
         $raw = $output -join [Environment]::NewLine
         # EF CLI can print informational messages before the JSON array.
-        $first = $raw.IndexOf('[')
-        $last = $raw.LastIndexOf(']')
-        if ($first -lt 0 -or $last -lt $first) {
+        $json = [regex]::Match($raw, '(?ms)^\s*\[\s*(?:\{.*?\}\s*)?\]\s*
+            throw "No migration JSON returned for $($target.Context)."
+        }
+        $state = @($json.Value | ConvertFrom-Json)
+        if (@($state | Where-Object { $null -eq $_.applied }).Count -gt 0) {
+            throw "Cannot determine applied migrations for $($target.Context). Check database connectivity."
+        }
+        return $state
+    }
+
+    function Invoke-Migration($target, [string] $Migration = '') {
+        Write-Host "Processing $($target.Context) ($Environment) $Migration..."
+        $operation = @('database', 'update')
+        if ($Migration) {
+            $operation += $Migration
+        }
+        & dotnet ef @operation --project $target.Project --startup-project $target.Startup --context $target.Context --no-build -- --environment $Environment
+        if ($LASTEXITCODE -ne 0) {
+            throw "Migration command failed for $($target.Context). Remaining contexts were not processed."
+        }
+        Write-Host "Completed $($target.Context)."
+    }
+
+    $inventory = $targets | Where-Object { $_.Module -eq 'Inventory' }
+    $sales = $targets | Where-Object { $_.Module -eq 'Sales' }
+    $prerequisite = '20261125220000_AddStockAgeing'
+
+    foreach ($target in $targets) {
+        if ($Check) {
+            Write-Host "Inspecting $($target.Context)..."
+            & dotnet ef migrations list --project $target.Project --startup-project $target.Startup --context $target.Context --no-build -- --environment $Environment
+            if ($LASTEXITCODE -ne 0) {
+                throw "Migration inspection failed for $($target.Context)."
+            }
+            continue
+        }
+
+        if ($target.Module -eq 'Inventory' -and $sales) {
+            # Fresh databases need Inventory origin before Sales backfill, then
+            # Sales batch snapshots before later Inventory reconciliation.
+            $state = @(Get-MigrationState $inventory)
+            $stage = @($state | Where-Object { $_.id -eq $prerequisite })
+            if ($stage.Count -ne 1) {
+                throw "Inventory prerequisite migration $prerequisite was not found."
+            }
+            if (-not $stage[0].applied) {
+                if (@($state | Where-Object { $_.applied -and $_.id -gt $prerequisite }).Count -gt 0) {
+                    throw 'Inventory migration history is inconsistent. Refusing to downgrade.'
+                }
+                Invoke-Migration $inventory $prerequisite
+            }
+            continue
+        }
+
+        Invoke-Migration $target
+
+        if ($target.Module -eq 'Sales' -and $inventory) {
+            Invoke-Migration $inventory
+        }
+    }
+
+    if ($Check) {
+        Write-Host 'Migration inspection completed. No updates requested.'
+    }
+    else {
+        Write-Host 'All database migration commands completed successfully.'
+    }
+}
+finally {
+    $env:ASPNETCORE_ENVIRONMENT = $previousAspNetEnvironment
+    $env:DOTNET_ENVIRONMENT = $previousDotNetEnvironment
+    Pop-Location
+}
+)
+        if (-not $json.Success) {
             throw "No migration JSON returned for $($target.Context)."
         }
         $state = @($raw.Substring($first, $last - $first + 1) | ConvertFrom-Json)
