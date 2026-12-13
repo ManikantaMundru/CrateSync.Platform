@@ -6,6 +6,8 @@ public sealed class ReportsDbContext(DbContextOptions<ReportsDbContext> options)
 {
     public DbSet<RecipientEntry> Recipients => Set<RecipientEntry>();
 
+    public DbSet<ReportEmailPreference> EmailPreferences => Set<ReportEmailPreference>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("reports");
@@ -18,6 +20,10 @@ public sealed class ReportsDbContext(DbContextOptions<ReportsDbContext> options)
         entity.Property(x => x.NormalizedEmail).HasMaxLength(254).IsRequired();
         entity.Property(x => x.Department).HasMaxLength(100);
         entity.HasIndex(x => new { x.TenantId, x.NormalizedEmail }).IsUnique();
+        var preference = modelBuilder.Entity<ReportEmailPreference>();
+        preference.ToTable("EmailPreferences");
+        preference.HasKey(x => x.TenantId);
+        preference.Property(x => x.TenantId).ValueGeneratedNever();
         base.OnModelCreating(modelBuilder);
     }
 }
