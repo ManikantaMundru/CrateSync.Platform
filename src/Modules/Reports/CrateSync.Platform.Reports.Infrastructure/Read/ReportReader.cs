@@ -17,6 +17,8 @@ public sealed class ReportReader(ISqlConnectionFactory connectionFactory) : IRep
             "stock-ageing" => Ageing,
             "sales-register" => Sales,
             "receivables" => Receivables,
+            "receivables-ageing" => ReceivablesAgeing,
+            "customer-collections" => Collections,
             "daily-sales" => DailySales,
             "customer-sales" => CustomerSales,
             "shipment-tracking" => Shipments,
@@ -197,6 +199,59 @@ public sealed class ReportReader(ISqlConnectionFactory connectionFactory) : IRep
         WHERE t.TenantId = @TenantId AND t.CreatedAtUtc >= @FromUtc AND t.CreatedAtUtc < @ToUtc
             AND (@WarehouseId IS NULL OR t.SourceWarehouseId = @WarehouseId OR t.DestinationWarehouseId = @WarehouseId)
         ORDER BY t.CreatedAtUtc DESC, t.Id;
+        """;
+
+    private const string ReceivablesAgeing = """
+        WITH Balances AS (
+            SELECT i.CustomerId, COALESCE(c.Name, CONVERT(nvarchar(36), i.CustomerId)) AS Customer,
+                i.Currency, a.Balance,
+                CASE WHEN i.DueAtUtc IS NULL THEN 'No due date'
+                     WHEN i.DueAtUtc >= @AsOfUtc THEN 'Not due'
+                     WHEN DATEDIFF(day, i.DueAtUtc, @AsOfUtc) <= 30 THEN '1-30 days overdue'
+                     WHEN DATEDIFF(day, i.DueAtUtc, @AsOfUtc) <= 60 THEN '31-60 days overdue'
+                     WHEN DATEDIFF(day, i.DueAtUtc, @AsOfUtc) <= 90 THEN '61-90 days overdue'
+                     ELSE 'Over 90 days overdue' END AS AgeBucket
+            FROM finance.CustomerInvoices i
+            LEFT JOIN partners.Customers c ON c.Id = i.CustomerId AND c.TenantId = i.TenantId
+            OUTER APPLY (SELECT SUM(Quantity * UnitPrice) AS Total FROM finance.CustomerInvoiceLines WHERE CustomerInvoiceId = i.Id) l
+            OUTER APPLY (SELECT SUM(Amount) AS Total FROM finance.CustomerCreditNotes WHERE CustomerInvoiceId = i.Id) n
+            OUTER APPLY (SELECT SUM(Amount) AS Total FROM finance.CustomerPayments WHERE CustomerInvoiceId = i.Id) p
+            OUTER APPLY (SELECT SUM(Amount) AS Total FROM finance.CustomerRefunds WHERE CustomerInvoiceId = i.Id) r
+            CROSS APPLY (SELECT COALESCE(l.Total, 0) - COALESCE(n.Total, 0)
+                - COALESCE(p.Total, 0) + COALESCE(r.Total, 0) AS Balance) a
+            WHERE i.TenantId = @TenantId AND i.Status IN (1, 2, 3) AND a.Balance > 0
+        )
+        SELECT TOP (@Limit) Customer, Currency, AgeBucket, COUNT_BIG(*) AS Invoices,
+            CAST(SUM(Balance) AS decimal(28,2)) AS Outstanding
+        FROM Balances
+        GROUP BY CustomerId, Customer, Currency, AgeBucket
+        ORDER BY Currency, Customer, CustomerId, AgeBucket;
+        """;
+
+    private const string Collections = """
+        WITH Transactions AS (
+            SELECT p.Id, p.PaidAtUtc AS PaidUtc, i.InvoiceNumber,
+                COALESCE(c.Name, CONVERT(nvarchar(36), i.CustomerId)) AS Customer,
+                'Receipt' AS Direction, p.Currency, p.Amount AS Receipts,
+                CAST(0 AS decimal(28,2)) AS Refunds, p.Amount AS NetCollections
+            FROM finance.CustomerPayments p
+            JOIN finance.CustomerInvoices i ON i.Id = p.CustomerInvoiceId AND i.TenantId = @TenantId
+            LEFT JOIN partners.Customers c ON c.Id = i.CustomerId AND c.TenantId = i.TenantId
+            WHERE i.Status IN (1,2,3) AND p.Amount > 0 AND p.Currency = i.Currency
+                AND p.PaidAtUtc >= @FromUtc AND p.PaidAtUtc < @ToUtc
+            UNION ALL
+            SELECT r.Id, r.RefundedAtUtc, i.InvoiceNumber,
+                COALESCE(c.Name, CONVERT(nvarchar(36), i.CustomerId)),
+                'Refund', r.Currency, CAST(0 AS decimal(28,2)), r.Amount, -r.Amount
+            FROM finance.CustomerRefunds r
+            JOIN finance.CustomerInvoices i ON i.Id = r.CustomerInvoiceId AND i.TenantId = @TenantId
+            LEFT JOIN partners.Customers c ON c.Id = i.CustomerId AND c.TenantId = i.TenantId
+            WHERE i.Status IN (1,2,3) AND r.Amount > 0 AND r.Currency = i.Currency
+                AND r.RefundedAtUtc >= @FromUtc AND r.RefundedAtUtc < @ToUtc
+        )
+        SELECT TOP (@Limit) PaidUtc, InvoiceNumber, Customer, Direction, Currency,
+            Receipts, Refunds, NetCollections
+        FROM Transactions ORDER BY PaidUtc DESC, Direction, Id;
         """;
 
     private const string Receivables = """
