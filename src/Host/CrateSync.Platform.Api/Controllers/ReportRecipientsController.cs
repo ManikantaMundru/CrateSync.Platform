@@ -37,6 +37,7 @@ public sealed class ReportRecipientsController(
     [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("report-email-test")]
     public async Task<IActionResult> TestEmail(Guid id,
         [FromServices] IReportEmailSender sender,
+        [FromServices] IReportEmailSettings settings,
         [FromServices] ILogger<ReportRecipientsController> logger,
         CancellationToken cancellationToken)
     {
@@ -46,6 +47,9 @@ public sealed class ReportRecipientsController(
         Response.Headers.CacheControl = "no-store";
         if (!sender.IsEnabled)
             return Conflict(new { title = "Report email delivery is disabled." });
+
+        if (!await settings.IsEnabledAsync(tenant.TenantId, cancellationToken))
+            return Conflict(new { title = "Report email is disabled in organisation settings." });
 
         var recipient = (await store.ListAsync(tenant.TenantId, cancellationToken))
             .SingleOrDefault(row => row.Id == id);
