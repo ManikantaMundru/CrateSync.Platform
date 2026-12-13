@@ -1,3 +1,4 @@
+using CrateSync.Platform.Sales.Application.Outbox.GetOutboxStatus;
 using CrateSync.Platform.BuildingBlocks.Application.Events;
 using CrateSync.Platform.Sales.Infrastructure.Outbox;
 using CrateSync.Platform.Sales.Application.Orders.ConfirmOrder;
@@ -42,6 +43,7 @@ public static class DependencyInjection
 
         services.AddScoped<ISalesConfirmationService, SalesConfirmationService>();
         services.AddScoped<IOutboxDispatcher, SalesOutboxDispatcher>();
+        services.AddScoped<IOutboxStatusReader, OutboxStatusReader>();
         return services;
     }
 }
