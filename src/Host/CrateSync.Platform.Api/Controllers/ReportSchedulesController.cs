@@ -21,7 +21,8 @@ public sealed class ReportSchedulesController(
     {
         if (!await Allowed(token)) return Forbid();
         Response.Headers.CacheControl = "no-store";
-        return Ok(await db.Schedules.AsNoTracking().Where(x => x.TenantId == tenant.TenantId)
+        var allowedIds = await AllowedReportIds(token);
+        return Ok(await db.Schedules.AsNoTracking().Where(x => x.TenantId == tenant.TenantId && allowedIds.Contains(x.ReportId))
             .OrderBy(x => x.LocalMinute).ThenBy(x => x.Id).ToArrayAsync(token));
     }
 
@@ -31,9 +32,10 @@ public sealed class ReportSchedulesController(
         if (!await Allowed(token)) return Forbid();
         if (page is < 1 or > 10000) return BadRequest();
         Response.Headers.CacheControl = "no-store";
+        var allowedIds = await AllowedReportIds(token);
         var rows = await (from delivery in db.Deliveries.AsNoTracking()
             join schedule in db.Schedules.AsNoTracking() on delivery.ScheduleId equals schedule.Id
-            where delivery.TenantId == tenant.TenantId && schedule.TenantId == tenant.TenantId
+            where delivery.TenantId == tenant.TenantId && schedule.TenantId == tenant.TenantId && allowedIds.Contains(schedule.ReportId)
             orderby delivery.StartedAtUtc descending, delivery.ScheduleId
             select new { delivery.ScheduleId, delivery.LocalDate, delivery.Status,
                 delivery.StartedAtUtc, delivery.CompletedAtUtc, schedule.ReportId, schedule.RecipientId })
@@ -46,13 +48,14 @@ public sealed class ReportSchedulesController(
     {
         if (!await Allowed(token)) return Forbid();
         var report = ReportCatalogue.Find(request.ReportId);
-        if (report is null || report.RequiresFinance || request.LocalMinute is < 0 or >= 1440)
-            return BadRequest(new { title = "Select an operational report and a valid local delivery time." });
+        if (report is null || request.LocalMinute is < 0 or >= 1440)
+            return BadRequest(new { title = "Select a report and a valid local delivery time." });
+        if (report.RequiresFinance && !await CanFinance(token)) return Forbid();
         var recipientIds = request.RecipientIds?.Distinct().ToArray() ?? [];
         if (recipientIds.Length is < 1 or > 20 ||
             await db.Recipients.CountAsync(x => x.TenantId == tenant.TenantId &&
-                recipientIds.Contains(x.Id) && x.IsActive, token) != recipientIds.Length)
-            return BadRequest(new { title = "Select an active recipient." });
+                recipientIds.Contains(x.Id) && x.IsActive && (!report.RequiresFinance || x.AllowsFinancialReports), token) != recipientIds.Length)
+            return BadRequest(new { title = "Select active recipients approved for the selected report." });
 
         var schedules = recipientIds.Select(recipientId => new ReportSchedule
         {
@@ -72,10 +75,29 @@ public sealed class ReportSchedulesController(
         if (!request.Enabled.HasValue) return BadRequest();
         var schedule = await db.Schedules.SingleOrDefaultAsync(x => x.TenantId == tenant.TenantId && x.Id == id, token);
         if (schedule is null) return NotFound();
+        var report = ReportCatalogue.Find(schedule.ReportId);
+        if (report is null) return NotFound();
+        if (report.RequiresFinance && !await CanFinance(token)) return Forbid();
+        if (request.Enabled.Value && !await db.Recipients.AnyAsync(x =>
+            x.Id == schedule.RecipientId && x.TenantId == tenant.TenantId && x.IsActive &&
+            (!report.RequiresFinance || x.AllowsFinancialReports), token))
+            return Conflict(new { title = "Recipient is not approved for this report." });
         schedule.Enabled = request.Enabled.Value;
         await db.SaveChangesAsync(token);
         return NoContent();
     }
+
+    private async Task<string[]> AllowedReportIds(CancellationToken token)
+    {
+        var finance = await CanFinance(token);
+        return ReportCatalogue.All.Where(report => !report.RequiresFinance || finance)
+            .Select(report => report.Id).ToArray();
+    }
+
+    private async Task<bool> CanFinance(CancellationToken token) =>
+        await access.HasPermissionAsync(TenantPermission.ManageFinance, token) &&
+        await access.HasPermissionAsync(TenantPermission.ViewCosts, token) &&
+        await access.HasPermissionAsync(TenantPermission.ViewMargins, token);
 
     private async Task<bool> Allowed(CancellationToken token) =>
         tenant.HasTenant && await access.HasTenantAccessAsync(token) &&
