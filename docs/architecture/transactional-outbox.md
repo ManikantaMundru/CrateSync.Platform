@@ -18,3 +18,7 @@ ORDER BY OccurredAtUtc;
 Do not delete unprocessed messages or roll back the migration until all pending events are reconciled. Processed message retention and an operator UI are future work. Payload contains business data; restrict database access.
 
 The first consumer is invoice issuance only. New consumers must use stable message IDs and idempotent processing. No global inbox or generic arbitrary-type deserialization is introduced. No frontend changes or external broker are needed.
+
+## Platform monitoring API
+
+SuperAdmin users can call `GET /api/platform/outbox?page=1&pageSize=25` with an optional `tenantId` filter. The response includes pending, ready, retrying and processed counts, oldest pending timestamp, and a paginated list of pending message metadata. Ready and retrying overlap. Processed counts cover retained rows, not lifetime totals. The two SQL result sets are not a transactional snapshot; concurrent dispatch can change counts between reads. Payloads are not returned. No manual replay, deletion, retry reset or retention is introduced. Existing retries remain unchanged. Monitor old pending messages and repeated failures; inspect underlying logs and resolve the cause rather than deleting pending records. Build and SQL execution require local verification.
