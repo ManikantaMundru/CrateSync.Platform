@@ -1,3 +1,6 @@
+using CrateSync.Platform.Reports.Application.Recipients;
+using CrateSync.Platform.Reports.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using CrateSync.Platform.Reports.Application.RunReport;
 using CrateSync.Platform.Reports.Infrastructure.Read;
 using CrateSync.Platform.Reports.Infrastructure.Export;
@@ -145,6 +148,12 @@ builder.Services.AddDashboardInfrastructure();
 builder.Services.AddScoped<ReportReader>();
 builder.Services.AddScoped<IReportReader, FinancialReportReader>();
 builder.Services.AddScoped<IReportWorkbook, ReportWorkbook>();
+builder.Services.AddDbContext<ReportsDbContext>(options =>
+    options.UseSqlServer(
+        builder.Configuration.GetConnectionString("CrateSync")
+            ?? throw new InvalidOperationException("Connection string 'CrateSync' was not found."),
+        sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "reports")));
+builder.Services.AddScoped<IReportRecipientStore, ReportRecipientStore>();
 
 builder.Services.AddFinanceApplication();
 builder.Services.AddFinanceInfrastructure(builder.Configuration);
