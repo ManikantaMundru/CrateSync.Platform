@@ -139,6 +139,10 @@ const tenantLinks = computed(() => {
     },
   ]
 
+  if (canManageTenant.value || currentTenant.value?.roles.includes('Finance')) {
+    links.push({ label: 'Reports', suffix: '/reports', icon: 'cil-chart' })
+  }
+
   if (canManageTenant.value) {
     links.push({
       label: 'Settings',
