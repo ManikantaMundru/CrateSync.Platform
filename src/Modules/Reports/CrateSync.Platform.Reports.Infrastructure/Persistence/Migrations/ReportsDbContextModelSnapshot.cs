@@ -39,5 +39,30 @@ public sealed class ReportsDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("TenantId");
                 b.ToTable("EmailPreferences", "reports");
             });
+            modelBuilder.Entity("CrateSync.Platform.Reports.Infrastructure.Persistence.ReportSchedule", b =>
+            {
+                b.Property<Guid>("Id").ValueGeneratedNever().HasColumnType("uniqueidentifier");
+                b.Property<Guid>("TenantId").HasColumnType("uniqueidentifier");
+                b.Property<Guid>("RecipientId").HasColumnType("uniqueidentifier");
+                b.Property<string>("ReportId").IsRequired().HasMaxLength(100).HasColumnType("nvarchar(100)");
+                b.Property<int>("LocalMinute").HasColumnType("int");
+                b.Property<bool>("Enabled").HasColumnType("bit");
+                b.Property<DateTimeOffset>("CreatedAtUtc").HasColumnType("datetimeoffset");
+                b.HasKey("Id");
+                b.HasIndex("TenantId", "Enabled");
+                b.ToTable("Schedules", "reports");
+            });
+            modelBuilder.Entity("CrateSync.Platform.Reports.Infrastructure.Persistence.ReportDelivery", b =>
+            {
+                b.Property<Guid>("ScheduleId").HasColumnType("uniqueidentifier");
+                b.Property<DateOnly>("LocalDate").HasColumnType("date");
+                b.Property<Guid>("TenantId").HasColumnType("uniqueidentifier");
+                b.Property<string>("Status").IsRequired().HasMaxLength(30).HasColumnType("nvarchar(30)");
+                b.Property<DateTimeOffset>("StartedAtUtc").HasColumnType("datetimeoffset");
+                b.Property<DateTimeOffset?>("CompletedAtUtc").HasColumnType("datetimeoffset");
+                b.HasKey("ScheduleId", "LocalDate");
+                b.HasIndex("TenantId", "LocalDate");
+                b.ToTable("Deliveries", "reports");
+            });
     }
 }
