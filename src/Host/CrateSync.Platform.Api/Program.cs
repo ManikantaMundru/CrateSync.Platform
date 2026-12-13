@@ -1,3 +1,6 @@
+using CrateSync.Platform.Reports.Application.RunReport;
+using CrateSync.Platform.Reports.Infrastructure.Read;
+using CrateSync.Platform.Reports.Infrastructure.Export;
 using CrateSync.Platform.BuildingBlocks.Application.Persistence;
 using CrateSync.Platform.Api.Activity;
 using CrateSync.Platform.Sales.Application.Orders.ConfirmOrder;
@@ -139,6 +142,8 @@ builder.Services.AddHostedService<OutboxRetentionWorker>();
 builder.Services.AddScoped<ProfitabilityReportService>();
 builder.Services.AddDashboardApplication();
 builder.Services.AddDashboardInfrastructure();
+builder.Services.AddScoped<IReportReader, ReportReader>();
+builder.Services.AddScoped<IReportWorkbook, ReportWorkbook>();
 
 builder.Services.AddFinanceApplication();
 builder.Services.AddFinanceInfrastructure(builder.Configuration);
