@@ -159,6 +159,7 @@ builder.Services.AddDbContext<ReportsDbContext>(options =>
         sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "reports")));
 builder.Services.AddScoped<IReportRecipientStore, ReportRecipientStore>();
 builder.Services.AddScoped<IReportEmailSender, MailKitReportEmailSender>();
+builder.Services.AddScoped<IReportEmailSettings, ReportEmailSettings>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
