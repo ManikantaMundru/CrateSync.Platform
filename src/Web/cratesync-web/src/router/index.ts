@@ -44,6 +44,12 @@ export const router = createRouter({
             import('@/views/HomeView.vue'),
         },
         {
+          path: 'docs',
+          name: 'docs',
+          component: () => import('@/views/DocsView.vue'),
+          meta: { title: 'Docs' },
+        },
+        {
           path: 'admin',
           name: 'platform-admin',
           component: () =>
