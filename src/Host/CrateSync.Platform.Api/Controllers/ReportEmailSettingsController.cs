@@ -28,7 +28,8 @@ public sealed class ReportEmailSettingsController(
     [HttpPut]
     public async Task<IActionResult> Update(UpdateRequest request, CancellationToken cancellationToken)
     {
-        if (!await CanManageAsync(cancellationToken))
+        if (!await CanManageAsync(cancellationToken) ||
+            !await access.HasPermissionAsync(TenantPermission.ManageReportEmailSettings, cancellationToken))
             return Forbid();
         if (!request.Enabled.HasValue)
             return BadRequest(new { title = "Specify whether report email is enabled." });
