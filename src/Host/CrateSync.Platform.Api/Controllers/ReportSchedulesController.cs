@@ -1,0 +1,69 @@
+using CrateSync.Platform.Api.Authorization;
+using CrateSync.Platform.BuildingBlocks.Application;
+using CrateSync.Platform.Identity.Domain.Authorization;
+using CrateSync.Platform.Reports.Application.RunReport;
+using CrateSync.Platform.Reports.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace CrateSync.Platform.Api.Controllers;
+
+[ApiController]
+[Authorize]
+[Route("api/reports/schedules")]
+public sealed class ReportSchedulesController(
+    ITenantContext tenant, ICurrentTenantAccessService access,
+    ReportsDbContext db, TimeProvider clock) : ControllerBase
+{
+    [HttpGet]
+    public async Task<IActionResult> List(CancellationToken token)
+    {
+        if (!await Allowed(token)) return Forbid();
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await db.Schedules.AsNoTracking().Where(x => x.TenantId == tenant.TenantId)
+            .OrderBy(x => x.LocalMinute).ThenBy(x => x.Id).ToArrayAsync(token));
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> Create(CreateRequest request, CancellationToken token)
+    {
+        if (!await Allowed(token)) return Forbid();
+        var report = ReportCatalogue.Find(request.ReportId);
+        if (report is null || report.RequiresFinance || request.LocalMinute is < 0 or >= 1440)
+            return BadRequest(new { title = "Select an operational report and a valid local delivery time." });
+        if (!await db.Recipients.AnyAsync(x => x.TenantId == tenant.TenantId &&
+            x.Id == request.RecipientId && x.IsActive, token))
+            return BadRequest(new { title = "Select an active recipient." });
+
+        var schedule = new ReportSchedule
+        {
+            Id = Guid.NewGuid(), TenantId = tenant.TenantId, RecipientId = request.RecipientId,
+            ReportId = report.Id, LocalMinute = request.LocalMinute, Enabled = false,
+            CreatedAtUtc = clock.GetUtcNow()
+        };
+        db.Schedules.Add(schedule);
+        await db.SaveChangesAsync(token);
+        return StatusCode(201, schedule);
+    }
+
+    [HttpPut("{id:guid}/enabled")]
+    public async Task<IActionResult> SetEnabled(Guid id, EnableRequest request, CancellationToken token)
+    {
+        if (!await Allowed(token)) return Forbid();
+        if (!request.Enabled.HasValue) return BadRequest();
+        var schedule = await db.Schedules.SingleOrDefaultAsync(x => x.TenantId == tenant.TenantId && x.Id == id, token);
+        if (schedule is null) return NotFound();
+        schedule.Enabled = request.Enabled.Value;
+        await db.SaveChangesAsync(token);
+        return NoContent();
+    }
+
+    private async Task<bool> Allowed(CancellationToken token) =>
+        tenant.HasTenant && await access.HasTenantAccessAsync(token) &&
+        await access.HasTenantWideReadAsync(token) &&
+        await access.HasPermissionAsync(TenantPermission.ManageReportRecipients, token);
+
+    public sealed record CreateRequest(string ReportId, Guid RecipientId, int LocalMinute);
+    public sealed record EnableRequest(bool? Enabled);
+}
