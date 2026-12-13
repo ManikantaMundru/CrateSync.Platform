@@ -57,42 +57,43 @@ public sealed class DailyReportWorker(
         }
     }
 
-    private async Task RunAsync(Guid id, CancellationToken token)
+    public async Task<string> RunAsync(Guid id, CancellationToken token, Guid? manualTenantId = null)
     {
         await using var scope = scopes.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<ReportsDbContext>();
         var sender = services.GetRequiredService<IReportEmailSender>();
         var preferences = services.GetRequiredService<IReportEmailSettings>();
-        var schedule = await db.Schedules.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.Enabled, token);
+        var schedule = await db.Schedules.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && (manualTenantId.HasValue || x.Enabled) &&
+            (!manualTenantId.HasValue || x.TenantId == manualTenantId.Value), token);
         if (schedule is null || !sender.IsEnabled || !await preferences.IsEnabledAsync(schedule.TenantId, token))
-            return;
+            return "Skipped";
 
         var report = ReportCatalogue.Find(schedule.ReportId);
-        if (report is null) return;
+        if (report is null) return "Skipped";
         var connectionFactory = services.GetRequiredService<ISqlConnectionFactory>();
         await using var connection = await connectionFactory.OpenConnectionAsync(token);
         var organisation = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
             "SELECT Name FROM tenancy.Tenants WHERE Id = @TenantId AND Status = 1;",
             new { schedule.TenantId }, cancellationToken: token));
-        if (organisation is null) return;
+        if (organisation is null) return "Skipped";
         services.GetRequiredService<BackgroundReportTenant>().Initialize(schedule.TenantId);
 
         var settings = await services.GetRequiredService<ITenantSettingsProvider>().GetAsync(schedule.TenantId, token);
         if (string.IsNullOrWhiteSpace(settings?.TimeZone) ||
             !TimeZoneInfo.TryFindSystemTimeZoneById(settings.TimeZone, out var zone))
-            return;
+            return "Skipped";
 
         var now = clock.GetUtcNow();
         var local = TimeZoneInfo.ConvertTime(now, zone);
         var date = DateOnly.FromDateTime(local.DateTime);
-        if (local.Hour * 60 + local.Minute < schedule.LocalMinute) return;
-        if (await db.Deliveries.AnyAsync(x => x.ScheduleId == id && x.LocalDate == date, token)) return;
+        if (!manualTenantId.HasValue && local.Hour * 60 + local.Minute < schedule.LocalMinute) return "Skipped";
+        if (await db.Deliveries.AnyAsync(x => x.ScheduleId == id && x.LocalDate == date, token)) return "AlreadyAttempted";
 
         var recipient = await db.Recipients.AsNoTracking().SingleOrDefaultAsync(x =>
             x.Id == schedule.RecipientId && x.TenantId == schedule.TenantId && x.IsActive &&
             (!report.RequiresFinance || x.AllowsFinancialReports), token);
-        if (recipient is null) return;
+        if (recipient is null) return "Skipped";
 
         DateTimeOffset? from = null;
         DateTimeOffset? to = null;
@@ -101,7 +102,7 @@ public sealed class DailyReportWorker(
             var start = date.AddDays(-1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
             var end = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
             if (zone.IsInvalidTime(start) || zone.IsInvalidTime(end) ||
-                zone.IsAmbiguousTime(start) || zone.IsAmbiguousTime(end)) return;
+                zone.IsAmbiguousTime(start) || zone.IsAmbiguousTime(end)) return "Skipped";
             from = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(start, zone));
             to = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(end, zone));
         }
@@ -115,7 +116,7 @@ public sealed class DailyReportWorker(
         try { await db.SaveChangesAsync(token); }
         catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 2601 or 2627 })
         {
-            return; // Another instance claimed this schedule and day.
+            return "AlreadyAttempted"; // Another instance claimed this schedule and day.
         }
 
         var status = "Failed";
@@ -128,21 +129,27 @@ public sealed class DailyReportWorker(
                 x.Id == schedule.RecipientId && x.TenantId == schedule.TenantId && x.IsActive &&
             (!report.RequiresFinance || x.AllowsFinancialReports), token);
             if (current is null || !sender.IsEnabled ||
-                !configuration.GetValue<bool>("Reports:Scheduling:Enabled") ||
+                (!manualTenantId.HasValue && !configuration.GetValue<bool>("Reports:Scheduling:Enabled")) ||
                 !await preferences.IsEnabledAsync(schedule.TenantId, token) ||
-                !await db.Schedules.AnyAsync(x => x.Id == id && x.Enabled, token) ||
+                !await db.Schedules.AnyAsync(x => x.Id == id && x.TenantId == schedule.TenantId && (manualTenantId.HasValue || x.Enabled), token) ||
                 !await connection.QuerySingleAsync<bool>(new CommandDefinition("""
                     SELECT CAST(CASE WHEN EXISTS (SELECT 1 FROM tenancy.Tenants
                     WHERE Id = @TenantId AND Status = 1) THEN 1 ELSE 0 END AS bit);
                     """, new { schedule.TenantId }, cancellationToken: token)))
             {
                 status = "Skipped";
-                return;
+                return "Skipped";
             }
             var email = ReportEmailTemplate.Create(current.Name, current.Email, organisation, result, filter, bytes);
             status = "Unconfirmed";
             await sender.SendAsync(email, token);
             status = "Accepted";
+            return status;
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            logger.LogWarning("Report delivery {ScheduleId} failed: {ErrorType}", id, exception.GetType().Name);
+            return status;
         }
         finally
         {
