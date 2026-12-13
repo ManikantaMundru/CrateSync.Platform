@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Security.Claims;
 using CrateSync.Platform.BuildingBlocks.Application;
 using CrateSync.Platform.Tenancy.Infrastructure.Persistence;
@@ -37,7 +36,7 @@ public sealed class TenantActivityMiddleware(
 
         var tenantId = tenantContext.TenantId;
         var operation = Limit($"{action.ControllerName}.{action.ActionName}", 200);
-        var correlationId = Limit(Activity.Current?.TraceId.ToString() ?? context.TraceIdentifier, 128);
+        var correlationId = Limit(System.Diagnostics.Activity.Current?.TraceId.ToString() ?? context.TraceIdentifier, 128);
         var failed = false;
 
         try
