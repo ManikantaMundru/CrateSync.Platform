@@ -106,7 +106,28 @@ Run the centralized PowerShell migration runner from the repository root after s
 .\scripts\Update-Database.ps1
 ```
 
-The runner builds the solution and applies existing migrations sequentially for Tenancy, Identity, IdentityServer operational storage, Catalog, TradingPartners, Warehousing, InboundLogistics, Inventory, Sales, Finance and Invoicing. It uses the existing schema-specific migration history tables and stops on the first unsuccessful command. Previously completed contexts are not rolled back; rerun after resolving the error.
+By default, the runner builds both backend hosts (not the test projects) and applies existing migrations sequentially for Tenancy, Identity, IdentityServer operational storage, Catalog, TradingPartners, Warehousing, InboundLogistics, Inventory, Sales, Finance and Invoicing. It uses the existing schema-specific migration history tables and stops on the first unsuccessful command. Previously completed contexts are not rolled back; rerun after resolving the error.
+
+To update only operational modules, stop the API but leave IdentityServer running:
+
+```powershell
+.\scripts\Update-Database.ps1 -Scope Api
+```
+
+To update only Identity and IdentityServer operational storage, stop IdentityServer and select:
+
+```powershell
+.\scripts\Update-Database.ps1 -Scope Identity
+```
+
+For one or more specific contexts:
+
+```powershell
+.\scripts\Update-Database.ps1 -Module Tenancy
+.\scripts\Update-Database.ps1 -Scope Api -Module Catalog,Inventory
+```
+
+Only the startup hosts required by the selected contexts are built. Stop those hosts first; the script detects running native apphost processes and never terminates them automatically. Hosts started directly through the dotnet executable may instead be detected by a build failure. Selecting a module does not automatically apply migrations in other modules. Review cross-module dependencies and deployment compatibility before applying a subset. In particular, IdentityServer also uses the Tenancy schema, and the API uses Identity data; incompatible shared-schema changes can still require coordinated downtime.
 
 To inspect migration status without applying updates:
 
