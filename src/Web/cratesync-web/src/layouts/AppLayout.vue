@@ -234,7 +234,7 @@ function changeTheme(
           class="nav-entry"
           :class="{
             active:
-              route.path.startsWith('/admin'),
+              route.path === '/admin',
           }"
           to="/admin"
           @click="closeSidebar"
@@ -244,6 +244,17 @@ function changeTheme(
             aria-hidden="true"
           />
           <span>Platform Administration</span>
+        </RouterLink>
+
+        <RouterLink
+          v-if="auth.isSuperAdmin"
+          class="nav-entry"
+          :class="{ active: isActive('/admin/outbox') }"
+          to="/admin/outbox"
+          @click="closeSidebar"
+        >
+          <i class="nav-icon cil-speedometer" aria-hidden="true" />
+          <span>Outbox monitoring</span>
         </RouterLink>
 
         <template v-if="tenantId">

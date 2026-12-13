@@ -55,6 +55,16 @@ export const router = createRouter({
           },
         },
         {
+          path: 'admin/outbox',
+          name: 'platform-outbox',
+          component: () =>
+            import('@/views/admin/PlatformOutboxView.vue'),
+          meta: {
+            requiresSuperAdmin: true,
+            title: 'Outbox monitoring',
+          },
+        },
+        {
           path: 'tenant/:tenantId',
           name: 'tenant-dashboard',
           component: () =>
