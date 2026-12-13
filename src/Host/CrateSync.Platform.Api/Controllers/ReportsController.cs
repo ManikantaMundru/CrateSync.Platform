@@ -105,7 +105,9 @@ public sealed class ReportsController(
             return (false, false);
 
         var operations = await access.HasPermissionAsync(TenantPermission.ManageOperations, cancellationToken);
-        var finance = await access.HasPermissionAsync(TenantPermission.ManageFinance, cancellationToken);
+        var finance = await access.HasPermissionAsync(TenantPermission.ManageFinance, cancellationToken)
+            && await access.HasPermissionAsync(TenantPermission.ViewCosts, cancellationToken)
+            && await access.HasPermissionAsync(TenantPermission.ViewMargins, cancellationToken);
         return (operations || finance, finance);
     }
 }
