@@ -1,3 +1,4 @@
+using CrateSync.Platform.BuildingBlocks.Application.Persistence;
 using CrateSync.Platform.Api.Activity;
 using CrateSync.Platform.Sales.Application.Orders.ConfirmOrder;
 using CrateSync.Platform.Api.Authorization;
@@ -160,8 +161,11 @@ var app = builder.Build();
 app.UseExceptionHandler();
 
 app.UseHttpsRedirection();
-app.UseSwagger();
-app.UseSwaggerUI();
+if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Swagger:Enabled"))
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
 
 app.UseCors("CrateSyncWeb");
 
@@ -183,6 +187,28 @@ app.MapGet("/health", () =>
     {
         Status = "Healthy"
     });
+}).AllowAnonymous();
+
+app.MapGet("/health/ready", async (
+    ISqlConnectionFactory connectionFactory,
+    CancellationToken cancellationToken) =>
+{
+    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+    timeout.CancelAfter(TimeSpan.FromSeconds(5));
+
+    try
+    {
+        await using var connection = await connectionFactory.OpenConnectionAsync(timeout.Token);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT 1";
+        command.CommandTimeout = 5;
+        await command.ExecuteScalarAsync(timeout.Token);
+        return Results.Ok(new { Status = "Ready" });
+    }
+    catch (Exception) when (!cancellationToken.IsCancellationRequested)
+    {
+        return Results.Json(new { Status = "NotReady" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
 }).AllowAnonymous();
 
 app.UseMiddleware<TenantValidationMiddleware>();
