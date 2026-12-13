@@ -1,0 +1,21 @@
+# Azure dev acceptance checklist
+
+Record commit SHA, environment, test role, outcome and evidence. Use synthetic data and dedicated dev mail recipients; never use production data.
+
+| Area | Test | Expected |
+| --- | --- | --- |
+| Deployment | Both /health/ready and OIDC discovery | HTTP 200; correct HTTPS issuer |
+| Identity | Bootstrap once, restart, sign in/out, silent renew | Stable signing and redirect URLs |
+| Activation | Provision user via API, open link on IdentityServer | Password setup succeeds across hosts/restarts |
+| Isolation | Two tenants; attempt foreign IDs and warehouse access | No cross-tenant disclosure or mutation |
+| Catalog | Create product/variety, customer/supplier, warehouse | Available in operational forms |
+| Inbound | Create shipment, clearance, split deliveries, sample/damage/missing receipt | Stock reconciles to accepted batches |
+| Inventory | Transfer, reserve/release, pricing, stock movement | Quantities and origin/batch history reconcile |
+| Sales | Confirm, allocate, dispatch, fulfil, insufficient stock/cancel | Correct reservation and invoice behavior |
+| Finance | Payment, credit, refund, supplier payable, landed cost | Reconciled balances, currency separation |
+| Reporting | Run each permitted report and Excel export | Rows and totals reconcile, forbidden roles denied |
+| Email | Data-free test, Send Now, schedule | Approved recipient only; same-day claim blocks repeat |
+| Recovery | Restart after completed delivery, disable switches | No duplicate attempt; switches respected |
+| UI | Mobile, tablet, desktop, dark mode, deep-link refresh | Usable layout and SPA routing |
+
+Run dotnet build CrateSync.Platform.slnx, npm run type-check, npm run build and targeted test projects before deploying. SQL integration tests generate/drop their own database; use a disposable SQL instance and CRATESYNC_TEST_CONNECTION_STRING, not the shared dev database. Keep live SMTP disabled in automated tests. Record defects with steps and correlation ID (no tokens/secrets).
