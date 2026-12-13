@@ -25,6 +25,8 @@ public sealed class FinancialReportReader(
             var lines = await profitability.GetAsync(
                 new SearchProfitabilityQuery(filter.FromUtc!.Value, filter.ToUtc!.Value,
                     filter.WarehouseId, null), cancellationToken);
+            if (lines.Count > ReportReader.MaximumRows)
+                throw new ReportLimitException();
             var dimension = report.Id["profitability-".Length..];
             var groups = FinanceDashboardAggregator.BreakDown(lines)
                 .Where(group => group.Dimension == dimension);
@@ -68,7 +70,7 @@ public sealed class FinancialReportReader(
         {
             var shipments = await sender.Send(new SearchShipmentsQuery(null, null, null), cancellationToken);
             if (shipments.Count > 1000)
-                throw new ReportLimitException();
+                throw new ReportLimitException("Shipment costing report exceeds 1,000 shipments.");
 
             var result = new List<object?[]>();
             foreach (var shipment in shipments.OrderBy(item => item.TrackingNumber))
