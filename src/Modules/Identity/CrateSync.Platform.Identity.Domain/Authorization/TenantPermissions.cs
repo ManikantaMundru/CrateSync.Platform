@@ -12,7 +12,8 @@ public enum TenantPermission
     ViewCustomerInvoices,
     RecordCustomerPayments,
     ViewActivityHistory,
-    ManageReportRecipients
+    ManageReportRecipients,
+    ManageReportEmailSettings
 }
 
 public static class TenantPermissions
@@ -35,9 +36,10 @@ public static class TenantPermissions
                 or TenantPermission.ViewMargins
                 or TenantPermission.ManageFinance
                 or TenantPermission.ViewCustomerInvoices
-                or TenantPermission.RecordCustomerPayments;
+                or TenantPermission.RecordCustomerPayments
+                or TenantPermission.ManageReportRecipients;
 
-        return (permission is TenantPermission.ManageOperations or TenantPermission.ViewCustomerInvoices or TenantPermission.RecordCustomerPayments)
+        return (permission is TenantPermission.ManageOperations or TenantPermission.ViewCustomerInvoices or TenantPermission.RecordCustomerPayments or TenantPermission.ManageReportRecipients)
             && assigned.Contains(TenantRole.TenantAdmin);
     }
 }

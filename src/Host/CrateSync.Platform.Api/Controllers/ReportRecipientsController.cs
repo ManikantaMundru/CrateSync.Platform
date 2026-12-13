@@ -85,6 +85,15 @@ public sealed class ReportRecipientsController(
             request.Department?.Trim().Length > 100)
             return BadRequest(new { title = "Enter a name, a valid email address and an optional department." });
 
+        if (!await access.HasPermissionAsync(TenantPermission.ManageFinance, cancellationToken))
+        {
+            var existing = id.HasValue
+                ? (await store.ListAsync(tenant.TenantId, cancellationToken)).SingleOrDefault(row => row.Id == id)
+                : null;
+            if (request.AllowsFinancialReports || existing?.AllowsFinancialReports == true)
+                return Forbid();
+        }
+
         Response.Headers.CacheControl = "no-store";
         try
         {

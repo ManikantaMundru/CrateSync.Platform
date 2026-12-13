@@ -1,6 +1,10 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { apiFetch } from '@/services/api'
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore()
+const canApproveFinance = computed(() => auth.isSuperAdmin || auth.me?.currentTenant?.roles.some(role => ['TenantOwner', 'Finance'].includes(role)) === true)
 
 interface RecipientInput {
   name: string
@@ -149,7 +153,7 @@ onBeforeUnmount(() => {
             <input id="recipient-active" v-model="form.isActive" class="form-check-input" type="checkbox" :disabled="saving">
             <label for="recipient-active" class="form-check-label">Active</label>
           </div>
-          <div class="form-check">
+          <div v-if="canApproveFinance" class="form-check">
             <input id="recipient-finance" v-model="form.allowsFinancialReports" class="form-check-input" type="checkbox" :disabled="saving">
             <label for="recipient-finance" class="form-check-label">Approved for confidential financial reports</label>
           </div>
@@ -171,7 +175,7 @@ onBeforeUnmount(() => {
             <td>{{ row.name }}</td><td>{{ row.email }}</td><td>{{ row.department || '—' }}</td>
             <td>{{ row.isActive ? 'Active' : 'Inactive' }}</td>
             <td>{{ row.allowsFinancialReports ? 'Approved' : 'Not approved' }}</td>
-            <td><button class="btn btn-sm btn-outline-primary" :disabled="saving || loading || sending" @click="edit(row)">Edit</button>
+            <td><button class="btn btn-sm btn-outline-primary" :disabled="saving || loading || sending || (row.allowsFinancialReports && !canApproveFinance)" @click="edit(row)">Edit</button>
               <button type="button" class="btn btn-sm btn-outline-secondary ms-2" :disabled="sending || saving || loading || !row.isActive || !emailEnabled" @click="sendTest(row)">Test email</button></td>
           </tr>
         </tbody>
