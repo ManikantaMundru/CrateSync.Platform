@@ -12,6 +12,7 @@ public sealed class ReportEmailSettings(ReportsDbContext db, TimeProvider clock)
     public async Task SetEnabledAsync(Guid tenantId, bool enabled, CancellationToken cancellationToken)
     {
         // Serialize the upsert on the tenant primary key, including first-time settings.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE reports.EmailPreferences WITH (UPDLOCK, SERIALIZABLE)
             SET Enabled = {enabled}, UpdatedAtUtc = {clock.GetUtcNow()}
@@ -20,5 +21,6 @@ public sealed class ReportEmailSettings(ReportsDbContext db, TimeProvider clock)
                 INSERT INTO reports.EmailPreferences (TenantId, Enabled, UpdatedAtUtc)
                 VALUES ({tenantId}, {enabled}, {clock.GetUtcNow()});
             """, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 }
