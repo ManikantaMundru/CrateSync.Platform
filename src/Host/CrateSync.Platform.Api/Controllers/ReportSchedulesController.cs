@@ -25,6 +25,22 @@ public sealed class ReportSchedulesController(
             .OrderBy(x => x.LocalMinute).ThenBy(x => x.Id).ToArrayAsync(token));
     }
 
+    [HttpGet("history")]
+    public async Task<IActionResult> History(CancellationToken token, int page = 1)
+    {
+        if (!await Allowed(token)) return Forbid();
+        if (page is < 1 or > 10000) return BadRequest();
+        Response.Headers.CacheControl = "no-store";
+        var rows = await (from delivery in db.Deliveries.AsNoTracking()
+            join schedule in db.Schedules.AsNoTracking() on delivery.ScheduleId equals schedule.Id
+            where delivery.TenantId == tenant.TenantId && schedule.TenantId == tenant.TenantId
+            orderby delivery.StartedAtUtc descending, delivery.ScheduleId
+            select new { delivery.ScheduleId, delivery.LocalDate, delivery.Status,
+                delivery.StartedAtUtc, delivery.CompletedAtUtc, schedule.ReportId, schedule.RecipientId })
+            .Skip((page - 1) * 50).Take(51).ToArrayAsync(token);
+        return Ok(new { items = rows.Take(50), hasMore = rows.Length > 50 });
+    }
+
     [HttpPost]
     public async Task<IActionResult> Create(CreateRequest request, CancellationToken token)
     {
@@ -32,19 +48,21 @@ public sealed class ReportSchedulesController(
         var report = ReportCatalogue.Find(request.ReportId);
         if (report is null || report.RequiresFinance || request.LocalMinute is < 0 or >= 1440)
             return BadRequest(new { title = "Select an operational report and a valid local delivery time." });
-        if (!await db.Recipients.AnyAsync(x => x.TenantId == tenant.TenantId &&
-            x.Id == request.RecipientId && x.IsActive, token))
+        var recipientIds = request.RecipientIds?.Distinct().ToArray() ?? [];
+        if (recipientIds.Length is < 1 or > 20 ||
+            await db.Recipients.CountAsync(x => x.TenantId == tenant.TenantId &&
+                recipientIds.Contains(x.Id) && x.IsActive, token) != recipientIds.Length)
             return BadRequest(new { title = "Select an active recipient." });
 
-        var schedule = new ReportSchedule
+        var schedules = recipientIds.Select(recipientId => new ReportSchedule
         {
-            Id = Guid.NewGuid(), TenantId = tenant.TenantId, RecipientId = request.RecipientId,
+            Id = Guid.NewGuid(), TenantId = tenant.TenantId, RecipientId = recipientId,
             ReportId = report.Id, LocalMinute = request.LocalMinute, Enabled = false,
             CreatedAtUtc = clock.GetUtcNow()
-        };
-        db.Schedules.Add(schedule);
+        }).ToArray();
+        db.Schedules.AddRange(schedules);
         await db.SaveChangesAsync(token);
-        return StatusCode(201, schedule);
+        return StatusCode(201, schedules);
     }
 
     [HttpPut("{id:guid}/enabled")]
@@ -64,6 +82,6 @@ public sealed class ReportSchedulesController(
         await access.HasTenantWideReadAsync(token) &&
         await access.HasPermissionAsync(TenantPermission.ManageReportRecipients, token);
 
-    public sealed record CreateRequest(string ReportId, Guid RecipientId, int LocalMinute);
+    public sealed record CreateRequest(string ReportId, Guid[] RecipientIds, int LocalMinute);
     public sealed record EnableRequest(bool? Enabled);
 }
