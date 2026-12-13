@@ -1,3 +1,4 @@
+using CrateSync.Platform.BuildingBlocks.Application;
 using CrateSync.Platform.Finance.Application.Profitability;
 using CrateSync.Platform.Finance.Application.Payables.SearchSupplierInvoices;
 using CrateSync.Platform.InboundLogistics.Application.Shipments.SearchShipments;
@@ -14,11 +15,15 @@ public sealed class FinancialReportReader(
     ReportReader fallback,
     ProfitabilityReportService profitability,
     ISender sender,
-    ISqlConnectionFactory connectionFactory) : IReportReader
+    ISqlConnectionFactory connectionFactory,
+    ITenantContext tenant) : IReportReader
 {
     public async Task<ReportResult> RunAsync(
         ReportDefinition report, ReportFilter filter, CancellationToken cancellationToken)
     {
+        if (!tenant.HasTenant || tenant.TenantId != filter.TenantId)
+            throw new UnauthorizedAccessException("Report tenant context mismatch.");
+
         object?[][] rows;
         if (report.Id.StartsWith("profitability-", StringComparison.Ordinal))
         {
