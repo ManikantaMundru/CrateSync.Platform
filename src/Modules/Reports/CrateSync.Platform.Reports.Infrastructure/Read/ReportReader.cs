@@ -17,6 +17,12 @@ public sealed class ReportReader(ISqlConnectionFactory connectionFactory) : IRep
             "stock-ageing" => Ageing,
             "sales-register" => Sales,
             "receivables" => Receivables,
+            "daily-sales" => DailySales,
+            "customer-sales" => CustomerSales,
+            "shipment-tracking" => Shipments,
+            "receipt-discrepancies" => Discrepancies,
+            "stock-movements" => Movements,
+            "warehouse-transfers" => Transfers,
             _ => throw new ArgumentException("Unknown report.", nameof(report))
         };
 
@@ -34,7 +40,11 @@ public sealed class ReportReader(ISqlConnectionFactory connectionFactory) : IRep
         if (rows.Length > MaximumRows)
             throw new ReportLimitException();
 
-        return new ReportResult(report, filter.AsOfUtc, rows);
+        if (!string.IsNullOrWhiteSpace(filter.Search))
+            rows = rows.Where(row => row.Any(value => value is string text &&
+                text.Contains(filter.Search, StringComparison.OrdinalIgnoreCase))).ToArray();
+
+        return new ReportResult(report, filter.AsOfUtc, rows, ReportTotals.Calculate(report, rows));
     }
 
     private const string Stock = """
@@ -86,6 +96,107 @@ public sealed class ReportReader(ISqlConnectionFactory connectionFactory) : IRep
             AND o.FulfilledAtUtc >= @FromUtc AND o.FulfilledAtUtc < @ToUtc
             AND (@WarehouseId IS NULL OR o.WarehouseId = @WarehouseId)
         ORDER BY o.FulfilledAtUtc DESC, o.Id, l.Id;
+        """;
+
+    private const string DailySales = """
+        SELECT TOP (@Limit) CAST(SWITCHOFFSET(o.FulfilledAtUtc, '+00:00') AS date) AS SalesDay,
+            l.Currency, COUNT_BIG(DISTINCT o.Id) AS Orders,
+            SUM(CAST(l.Quantity AS bigint)) AS Quantity,
+            CAST(SUM(l.Quantity * l.UnitPrice) AS decimal(28,2)) AS GrossSales
+        FROM sales.SalesOrders o
+        JOIN sales.SalesOrderLines l ON l.SalesOrderId = o.Id
+        WHERE o.TenantId = @TenantId AND o.Status = 5
+            AND o.FulfilledAtUtc >= @FromUtc AND o.FulfilledAtUtc < @ToUtc
+            AND (@WarehouseId IS NULL OR o.WarehouseId = @WarehouseId)
+        GROUP BY CAST(SWITCHOFFSET(o.FulfilledAtUtc, '+00:00') AS date), l.Currency
+        ORDER BY SalesDay DESC, l.Currency;
+        """;
+
+    private const string CustomerSales = """
+        SELECT TOP (@Limit) COALESCE(c.Name, CONVERT(nvarchar(36), o.CustomerId)) AS Customer,
+            l.Currency, COUNT_BIG(DISTINCT o.Id) AS Orders,
+            SUM(CAST(l.Quantity AS bigint)) AS Quantity,
+            CAST(SUM(l.Quantity * l.UnitPrice) AS decimal(28,2)) AS GrossSales
+        FROM sales.SalesOrders o
+        JOIN sales.SalesOrderLines l ON l.SalesOrderId = o.Id
+        LEFT JOIN partners.Customers c ON c.Id = o.CustomerId AND c.TenantId = o.TenantId
+        WHERE o.TenantId = @TenantId AND o.Status = 5
+            AND o.FulfilledAtUtc >= @FromUtc AND o.FulfilledAtUtc < @ToUtc
+            AND (@WarehouseId IS NULL OR o.WarehouseId = @WarehouseId)
+        GROUP BY o.CustomerId, c.Name, l.Currency
+        ORDER BY l.Currency, GrossSales DESC, o.CustomerId;
+        """;
+
+    private const string Shipments = """
+        SELECT TOP (@Limit) s.TrackingNumber AS Tracking, s.ContainerNumber AS Container,
+            COALESCE(p.Name, CONVERT(nvarchar(36), s.SupplierId)) AS Supplier,
+            s.OriginCountry AS Origin,
+            CASE s.Status WHEN 1 THEN 'Draft' WHEN 2 THEN 'Shipped' WHEN 3 THEN 'Arrived'
+                WHEN 4 THEN 'Receiving' WHEN 5 THEN 'Partially received' WHEN 6 THEN 'Received'
+                WHEN 7 THEN 'Cancelled' WHEN 8 THEN 'Received with discrepancies' ELSE 'Unknown' END AS Status,
+            CASE s.CustomsStatus WHEN 1 THEN 'Not started' WHEN 2 THEN 'Bill of entry filed'
+                WHEN 3 THEN 'Assessment' WHEN 4 THEN 'Examination' WHEN 5 THEN 'Query raised'
+                WHEN 6 THEN 'Held' WHEN 7 THEN 'Cleared' WHEN 8 THEN 'Out of charge'
+                WHEN 9 THEN 'Rejected' ELSE 'Unknown' END AS Customs,
+            s.ExpectedArrivalAtUtc AS ExpectedArrival, s.ArrivedAtUtc AS Arrived,
+            COALESCE(a.Expected, 0) AS Expected, COALESCE(a.Received, 0) AS Received
+        FROM logistics.InboundShipments s
+        LEFT JOIN partners.Suppliers p ON p.Id = s.SupplierId AND p.TenantId = s.TenantId
+        OUTER APPLY (SELECT SUM(CAST(ExpectedQuantity AS bigint)) AS Expected,
+            SUM(CAST(ReceivedQuantity AS bigint)) AS Received
+            FROM logistics.InboundShipmentLines WHERE ShipmentId = s.Id) a
+        WHERE s.TenantId = @TenantId AND s.CreatedAtUtc >= @FromUtc AND s.CreatedAtUtc < @ToUtc
+        ORDER BY s.CreatedAtUtc DESC, s.Id;
+        """;
+
+    private const string Discrepancies = """
+        SELECT TOP (@Limit) d.ReceivedAtUtc AS ReceivedUtc, s.TrackingNumber AS Tracking,
+            w.Name AS Warehouse, p.Name AS Product, v.Name AS Variety, l.BatchCode AS Batch,
+            a.Quantity AS Allocated, a.AcceptedQuantity AS Accepted,
+            a.DamagedQuantity AS Damaged, a.MissingQuantity AS Missing
+        FROM logistics.ShipmentDeliveryAllocations a
+        JOIN logistics.ShipmentDeliveries d ON d.Id = a.DeliveryId
+        JOIN logistics.InboundShipments s ON s.Id = d.ShipmentId
+        JOIN logistics.InboundShipmentLines l ON l.Id = a.ShipmentLineId AND l.ShipmentId = s.Id
+        JOIN warehousing.Warehouses w ON w.Id = d.WarehouseId AND w.TenantId = s.TenantId
+        JOIN catalog.ProductVarieties v ON v.Id = l.ProductVarietyId
+        JOIN catalog.Products p ON p.Id = v.ProductId AND p.TenantId = s.TenantId
+        WHERE s.TenantId = @TenantId AND d.Status = 3
+            AND d.ReceivedAtUtc >= @FromUtc AND d.ReceivedAtUtc < @ToUtc
+            AND (@WarehouseId IS NULL OR d.WarehouseId = @WarehouseId)
+            AND (a.DamagedQuantity > 0 OR a.MissingQuantity > 0)
+        ORDER BY d.ReceivedAtUtc DESC, a.Id;
+        """;
+
+    private const string Movements = """
+        SELECT TOP (@Limit) m.OccurredAtUtc AS OccurredUtc, w.Name AS Warehouse,
+            p.Name AS Product, v.Name AS Variety, b.OriginCountry AS Origin, b.BatchCode AS Batch,
+            CASE m.Type WHEN 1 THEN 'Received' WHEN 2 THEN 'Reserved' WHEN 3 THEN 'Reservation released'
+                WHEN 4 THEN 'Dispatched' WHEN 5 THEN 'Adjusted' WHEN 6 THEN 'Transfer out'
+                WHEN 7 THEN 'Transfer in' ELSE 'Other' END AS Movement,
+            m.OnHandChange, m.ReservedChange, m.OnHandAfter, m.ReservedAfter
+        FROM inventory.StockMovements m
+        JOIN inventory.InventoryBalances b ON b.Id = m.InventoryBalanceId
+        JOIN warehousing.Warehouses w ON w.Id = b.WarehouseId AND w.TenantId = b.TenantId
+        JOIN catalog.ProductVarieties v ON v.Id = b.ProductVarietyId
+        JOIN catalog.Products p ON p.Id = v.ProductId AND p.TenantId = b.TenantId
+        WHERE b.TenantId = @TenantId AND m.OccurredAtUtc >= @FromUtc AND m.OccurredAtUtc < @ToUtc
+            AND (@WarehouseId IS NULL OR b.WarehouseId = @WarehouseId)
+        ORDER BY m.OccurredAtUtc DESC, m.Id;
+        """;
+
+    private const string Transfers = """
+        SELECT TOP (@Limit) t.CreatedAtUtc AS CreatedUtc, src.Name AS Source, dst.Name AS Destination,
+            p.Name AS Product, v.Name AS Variety, t.OriginCountry AS Origin, t.BatchCode AS Batch,
+            t.Status, t.Quantity, t.Accepted, t.Damaged, t.Missing
+        FROM inventory.WarehouseTransfers t
+        JOIN warehousing.Warehouses src ON src.Id = t.SourceWarehouseId AND src.TenantId = t.TenantId
+        JOIN warehousing.Warehouses dst ON dst.Id = t.DestinationWarehouseId AND dst.TenantId = t.TenantId
+        JOIN catalog.ProductVarieties v ON v.Id = t.ProductVarietyId
+        JOIN catalog.Products p ON p.Id = v.ProductId AND p.TenantId = t.TenantId
+        WHERE t.TenantId = @TenantId AND t.CreatedAtUtc >= @FromUtc AND t.CreatedAtUtc < @ToUtc
+            AND (@WarehouseId IS NULL OR t.SourceWarehouseId = @WarehouseId OR t.DestinationWarehouseId = @WarehouseId)
+        ORDER BY t.CreatedAtUtc DESC, t.Id;
         """;
 
     private const string Receivables = """
