@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.RateLimiting;
+using System.Threading.RateLimiting;
 using CrateSync.Platform.Reports.Application.Delivery;
 using CrateSync.Platform.Reports.Infrastructure.Delivery;
 using CrateSync.Platform.Reports.Application.Recipients;
@@ -157,6 +159,16 @@ builder.Services.AddDbContext<ReportsDbContext>(options =>
         sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "reports")));
 builder.Services.AddScoped<IReportRecipientStore, ReportRecipientStore>();
 builder.Services.AddScoped<IReportEmailSender, MailKitReportEmailSender>();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddFixedWindowLimiter("report-email-test", limiter =>
+    {
+        limiter.PermitLimit = 5;
+        limiter.Window = TimeSpan.FromMinutes(1);
+        limiter.QueueLimit = 0;
+    });
+});
 
 builder.Services.AddFinanceApplication();
 builder.Services.AddFinanceInfrastructure(builder.Configuration);
@@ -190,6 +202,7 @@ app.UseCors("CrateSyncWeb");
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapGet("/", () =>
 {
