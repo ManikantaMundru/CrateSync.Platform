@@ -53,7 +53,8 @@ public sealed class MailKitReportEmailSender(IConfiguration configuration) : IRe
         if (!string.IsNullOrWhiteSpace(username))
             await client.AuthenticateAsync(username, password!, timeout.Token);
 
-        await client.SendAsync(message, timeout.Token);
+        var request = new SmtpSendRequest(message);
+        await client.SendAsync(request, timeout.Token);
         // Once SMTP accepts the message, a failed QUIT must not signal a failed send.
         try { await client.DisconnectAsync(true, timeout.Token); }
         catch (Exception) { /* SMTP acceptance already completed. */ }
