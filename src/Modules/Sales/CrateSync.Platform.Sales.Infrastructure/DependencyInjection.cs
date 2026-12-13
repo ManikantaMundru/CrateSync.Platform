@@ -44,6 +44,7 @@ public static class DependencyInjection
 
         services.AddScoped<ISalesConfirmationService, SalesConfirmationService>();
         services.AddScoped<IOutboxDispatcher, SalesOutboxDispatcher>();
+        services.AddScoped<IOutboxRetention, SalesOutboxRetention>();
         services.AddScoped<IOutboxStatusReader, OutboxStatusReader>();
         services.AddScoped<IOutboxRetryScheduler, OutboxRetryScheduler>();
         return services;
