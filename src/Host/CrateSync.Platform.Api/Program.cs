@@ -1,3 +1,4 @@
+using CrateSync.Platform.Api.Activity;
 using CrateSync.Platform.Sales.Application.Orders.ConfirmOrder;
 using CrateSync.Platform.Api.Authorization;
 using CrateSync.Platform.Api.Background;
@@ -185,6 +186,7 @@ app.MapGet("/health", () =>
 }).AllowAnonymous();
 
 app.UseMiddleware<TenantValidationMiddleware>();
+app.UseMiddleware<TenantActivityMiddleware>();
 
 app.MapControllers();
 
