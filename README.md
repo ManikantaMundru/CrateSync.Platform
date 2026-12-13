@@ -44,6 +44,30 @@ dotnet run --project src/Host/CrateSync.Platform.Api --launch-profile https
 | [https://localhost:7038/swagger/v1/swagger.json](https://localhost:7038/swagger/v1/swagger.json) | OpenAPI document for Postman or other clients |
 | [http://localhost:5255](http://localhost:5255) | HTTP profile address. The HTTPS profile also binds it and redirects HTTP requests to HTTPS. |
 
+## Deployment readiness
+
+Both backend hosts expose the existing `/health` liveness endpoint and a new anonymous `/health/ready` endpoint. Readiness checks SQL connectivity with a five-second cancellation budget and returns HTTP 503 when the database cannot be reached. No database details or exception messages are exposed. It does not verify schema versions, signing keys, or external identity authority availability.
+
+Swagger is enabled by default in Development only; explicitly set `Swagger__Enabled=true` if it is needed in another environment, and protect access at the deployment boundary.
+
+Before deploying:
+
+- Back up the target database and review migrations, including cross-module dependencies and compatibility with running hosts.
+- Inject the same target connection string securely into both hosts and the migration process.
+- Configure HTTPS, the API identity authority and the Vue origin on both hosts; configure the SPA build for the deployed URLs.
+- Stop affected hosts and run the selected migration command once. Never run concurrent migration jobs.
+- Start the updated hosts and verify both readiness endpoints, OIDC sign-in and a tenant-scoped smoke test.
+- Configure durable IdentityServer signing keys and ASP.NET Core data protection, backups, and monitoring for the actual hosting environment. These are deployment prerequisites, not automated by this change.
+
+```powershell
+# Local operational migration; IdentityServer can remain online for compatible changes.
+.\scripts\Update-Database.ps1 -Scope Api
+
+# Verify after starting both hosts.
+Invoke-RestMethod https://localhost:7038/health/ready
+Invoke-RestMethod https://localhost:7201/health/ready
+```
+
 ## Run the Vue portal locally
 
 The web application is under `src/Web/cratesync-web`. Use Node.js 22.12 or later. Start IdentityServer and the API first, then run:
@@ -127,7 +151,7 @@ For one or more specific contexts:
 .\scripts\Update-Database.ps1 -Scope Api -Module Catalog,Inventory
 ```
 
-Only the startup hosts required by the selected contexts are built. Stop those hosts first; the script detects running native apphost processes and never terminates them automatically. Hosts started directly through the dotnet executable may instead be detected by a build failure. Selecting a module does not automatically apply migrations in other modules. Review cross-module dependencies and deployment compatibility before applying a subset. In particular, IdentityServer also uses the Tenancy schema, and the API uses Identity data; incompatible shared-schema changes can still require coordinated downtime.
+Only the startup hosts required by the selected contexts are built. Stop those hosts first; the script detects running native apphost processes and never terminates them automatically. Hosts started directly through the dotnet executable may instead be detected by a build failure. Selecting a module does not automatically apply migrations in other modules. When both Inventory and Sales are selected, the runner first applies Inventory through `20261125220000_AddStockAgeing` if necessary, then Sales, then the remaining Inventory migrations. It inspects migration history before targeting the prerequisite so an existing database is never intentionally downgraded. For a fresh database use the full migration scope; single-module updates assume prerequisites are already applied. Review cross-module dependencies and deployment compatibility before applying a subset. In particular, IdentityServer also uses the Tenancy schema, and the API uses Identity data; incompatible shared-schema changes can still require coordinated downtime.
 
 To inspect migration status without applying updates:
 
