@@ -36,3 +36,18 @@ export function getOutboxStatus(
 
   return apiFetch<OutboxStatus>(`/api/platform/outbox?${query}`, { signal })
 }
+
+export function retryOutboxMessage(
+  entry: OutboxPendingEntry,
+  signal: AbortSignal,
+): Promise<{ status: string }> {
+  return apiFetch(`/api/platform/outbox/${encodeURIComponent(entry.id)}/retry`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      tenantId: entry.tenantId,
+      expectedAttempts: entry.attempts,
+    }),
+    signal,
+  })
+}
