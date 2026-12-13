@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { apiFetch } from '@/services/api'
-import { getOutboxStatus, type OutboxStatus } from '@/services/outbox'
+import { getOutboxStatus, retryOutboxMessage, type OutboxPendingEntry, type OutboxStatus } from '@/services/outbox'
 
 interface Organisation {
   id: string
@@ -20,6 +20,10 @@ const error = ref('')
 const organisationError = ref('')
 let request: AbortController | undefined
 let organisationRequest: AbortController | undefined
+let retryRequest: AbortController | undefined
+const retryingId = ref('')
+const retryNotice = ref('')
+const retryError = ref('')
 
 const names = computed(() => new Map(
   organisations.value.map(organisation => [organisation.id, organisation.name]),
@@ -82,7 +86,41 @@ async function load(nextPage = 1) {
   }
 }
 
+async function retry(entry: OutboxPendingEntry) {
+  if (!allowed.value || retryingId.value || entry.attempts < 1 || !entry.lastError)
+    return
+
+  if (!window.confirm('Schedule this failed event for immediate retry? Existing retry history will be retained.'))
+    return
+
+  const controller = new AbortController()
+  retryRequest = controller
+  retryingId.value = entry.id
+  retryNotice.value = ''
+  retryError.value = ''
+
+  try {
+    await retryOutboxMessage(entry, controller.signal)
+    if (controller.signal.aborted || !allowed.value)
+      return
+
+    retryNotice.value = 'Retry scheduled. The background worker will process it when available.'
+    await load(page.value)
+  } catch (exception) {
+    if (!controller.signal.aborted && allowed.value)
+      retryError.value = exception instanceof Error ? exception.message : 'Unable to schedule retry.'
+  } finally {
+    if (retryRequest === controller)
+      retryingId.value = ''
+  }
+}
+
 function clear() {
+  retryRequest?.abort()
+  retryRequest = undefined
+  retryingId.value = ''
+  retryNotice.value = ''
+  retryError.value = ''
   request?.abort()
   organisationRequest?.abort()
   result.value = null
@@ -117,7 +155,7 @@ onBeforeUnmount(clear)
         <h1>Outbox monitoring</h1>
         <p>Monitor asynchronous sales events and invoice issuance retries.</p>
       </div>
-      <button class="btn btn-outline-primary" type="button" :disabled="loading" @click="load(page)">
+      <button class="btn btn-outline-primary" type="button" :disabled="loading || !!retryingId" @click="load(page)">
         Refresh
       </button>
     </div>
@@ -126,7 +164,7 @@ onBeforeUnmount(clear)
       <div class="row g-3 align-items-end mb-3">
         <div class="col-12 col-md-6">
           <label for="outbox-organisation" class="form-label">Organisation</label>
-          <select id="outbox-organisation" v-model="tenantId" class="form-select" @change="load()">
+          <select id="outbox-organisation" v-model="tenantId" class="form-select" :disabled="!!retryingId" @change="load()">
             <option value="">All organisations</option>
             <option v-for="organisation in organisations" :key="organisation.id" :value="organisation.id">
               {{ organisation.name }}
@@ -139,6 +177,8 @@ onBeforeUnmount(clear)
         </div>
       </div>
 
+      <div v-if="retryNotice" class="alert alert-success" role="status">{{ retryNotice }}</div>
+      <div v-if="retryError" class="alert alert-danger" role="alert">{{ retryError }}</div>
       <p v-if="loading" role="status">Loading outbox status…</p>
       <div v-else-if="error" class="alert alert-danger" role="alert">
         {{ error }}
@@ -176,6 +216,7 @@ onBeforeUnmount(clear)
                     <th scope="col">Next attempt</th>
                     <th scope="col">Attempts</th>
                     <th scope="col">Last error type</th>
+                    <th scope="col">Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -193,16 +234,27 @@ onBeforeUnmount(clear)
                       </span>
                     </td>
                     <td class="text-break">{{ entry.lastError ?? '—' }}</td>
+                    <td>
+                      <button
+                        v-if="entry.attempts > 0 && entry.lastError"
+                        type="button"
+                        class="btn btn-sm btn-outline-warning"
+                        :disabled="!!retryingId || Date.parse(entry.nextAttemptAtUtc) <= Date.parse(result.asOfUtc)"
+                        @click="retry(entry)"
+                      >
+                        {{ retryingId === entry.id ? 'Scheduling…' : 'Retry now' }}
+                      </button>
+                    </td>
                   </tr>
                 </tbody>
               </table>
             </div>
             <div class="d-flex justify-content-between align-items-center gap-2 mt-3">
-              <button type="button" class="btn btn-outline-secondary btn-sm" :disabled="page === 1" @click="load(page - 1)">
+              <button type="button" class="btn btn-outline-secondary btn-sm" :disabled="page === 1 || !!retryingId" @click="load(page - 1)">
                 Previous
               </button>
               <span>Page {{ page }}</span>
-              <button type="button" class="btn btn-outline-secondary btn-sm" :disabled="!result.hasMore || page >= 10000" @click="load(page + 1)">
+              <button type="button" class="btn btn-outline-secondary btn-sm" :disabled="!result.hasMore || page >= 10000 || !!retryingId" @click="load(page + 1)">
                 Next
               </button>
             </div>

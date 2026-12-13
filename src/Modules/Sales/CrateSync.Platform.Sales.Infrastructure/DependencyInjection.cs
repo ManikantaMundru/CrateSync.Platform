@@ -1,3 +1,4 @@
+using CrateSync.Platform.Sales.Application.Outbox.RetryOutboxMessage;
 using CrateSync.Platform.Sales.Application.Outbox.GetOutboxStatus;
 using CrateSync.Platform.BuildingBlocks.Application.Events;
 using CrateSync.Platform.Sales.Infrastructure.Outbox;
@@ -44,6 +45,7 @@ public static class DependencyInjection
         services.AddScoped<ISalesConfirmationService, SalesConfirmationService>();
         services.AddScoped<IOutboxDispatcher, SalesOutboxDispatcher>();
         services.AddScoped<IOutboxStatusReader, OutboxStatusReader>();
+        services.AddScoped<IOutboxRetryScheduler, OutboxRetryScheduler>();
         return services;
     }
 }
