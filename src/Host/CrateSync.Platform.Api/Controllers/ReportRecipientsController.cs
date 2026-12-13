@@ -1,3 +1,4 @@
+using CrateSync.Platform.Reports.Application.Delivery;
 using System.Net.Mail;
 using CrateSync.Platform.Api.Authorization;
 using CrateSync.Platform.BuildingBlocks.Application;
@@ -31,6 +32,41 @@ public sealed class ReportRecipientsController(
     [HttpPut("{id:guid}")]
     public Task<IActionResult> Update(Guid id, SaveReportRecipient request, CancellationToken cancellationToken) =>
         SaveAsync(id, request, cancellationToken);
+
+    [HttpPost("{id:guid}/test-email")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("report-email-test")]
+    public async Task<IActionResult> TestEmail(Guid id,
+        [FromServices] IReportEmailSender sender,
+        [FromServices] ILogger<ReportRecipientsController> logger,
+        CancellationToken cancellationToken)
+    {
+        if (!await CanManageAsync(cancellationToken))
+            return Forbid();
+
+        Response.Headers.CacheControl = "no-store";
+        if (!sender.IsEnabled)
+            return Conflict(new { title = "Report email delivery is disabled." });
+
+        var recipient = (await store.ListAsync(tenant.TenantId, cancellationToken))
+            .SingleOrDefault(row => row.Id == id);
+        if (recipient is null)
+            return NotFound();
+        if (!recipient.IsActive)
+            return Conflict(new { title = "Recipient is inactive." });
+
+        try
+        {
+            await sender.SendAsync(ReportEmailTemplate.Test(recipient.Name, recipient.Email), cancellationToken);
+            return NoContent();
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("Report test email failed for tenant {TenantId}, recipient {RecipientId}: {ErrorType}",
+                tenant.TenantId, id, exception.GetType().Name);
+            return StatusCode(StatusCodes.Status502BadGateway,
+                new { title = "SMTP delivery could not be confirmed. Check email configuration before retrying." });
+        }
+    }
 
     private async Task<IActionResult> SaveAsync(Guid? id, SaveReportRecipient request, CancellationToken cancellationToken)
     {

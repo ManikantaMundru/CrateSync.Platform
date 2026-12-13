@@ -17,6 +17,9 @@ const form = ref<RecipientInput>(empty())
 const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
+const notice = ref('')
+const sending = ref(false)
+let testRequest: AbortController | undefined
 let request: AbortController | undefined
 let mutation: AbortController | undefined
 
@@ -85,10 +88,31 @@ async function save() {
   }
 }
 
+async function sendTest(row: Recipient) {
+  if (sending.value || saving.value || !row.isActive) return
+  if (!window.confirm('Send a test email without business data to ' + row.email + '?')) return
+  const controller = new AbortController()
+  testRequest = controller
+  sending.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    await apiFetch<void>(`/api/reports/recipients/${row.id}/test-email`, {
+      method: 'POST', signal: controller.signal,
+    })
+    if (!controller.signal.aborted) notice.value = 'Test email accepted by the SMTP server.'
+  } catch (exception) {
+    if (!controller.signal.aborted) error.value = exception instanceof Error ? exception.message : 'Test email failed.'
+  } finally {
+    if (testRequest === controller) sending.value = false
+  }
+}
+
 onMounted(load)
 onBeforeUnmount(() => {
   request?.abort()
   mutation?.abort()
+  testRequest?.abort()
   rows.value = []
   reset()
 })
@@ -97,7 +121,8 @@ onBeforeUnmount(() => {
 <template>
   <section class="section-block">
     <h2 class="h5">Email recipients</h2>
-    <p class="text-body-secondary">Maintain the approved distribution directory separately from CrateSync users. No emails are sent from this page.</p>
+    <p class="text-body-secondary">Maintain the approved distribution directory separately from CrateSync users. Test emails contain no business data.</p>
+    <div v-if="notice" class="alert alert-success" role="status">{{ notice }}</div>
     <div v-if="error" class="alert alert-danger" role="alert">{{ error }}</div>
     <form class="card card-body mb-3" @submit.prevent="save">
       <h3 class="h6">{{ editing ? 'Edit recipient' : 'Add recipient' }}</h3>
@@ -125,12 +150,12 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="col-12 d-flex gap-2">
-          <button class="btn btn-primary" :disabled="saving || loading">{{ saving ? 'Saving…' : 'Save recipient' }}</button>
+          <button class="btn btn-primary" :disabled="saving || loading || sending">{{ saving ? 'Saving…' : 'Save recipient' }}</button>
           <button v-if="editing" type="button" class="btn btn-outline-secondary" :disabled="saving" @click="reset">Cancel</button>
         </div>
       </div>
     </form>
-    <button class="btn btn-sm btn-outline-secondary mb-2" :disabled="loading || saving" @click="load">Refresh</button>
+    <button class="btn btn-sm btn-outline-secondary mb-2" :disabled="loading || saving || sending" @click="load">Refresh</button>
     <p v-if="loading" role="status">Loading recipients…</p>
     <p v-else-if="!rows.length">No recipients configured.</p>
     <div v-else class="table-responsive">
@@ -141,7 +166,8 @@ onBeforeUnmount(() => {
             <td>{{ row.name }}</td><td>{{ row.email }}</td><td>{{ row.department || '—' }}</td>
             <td>{{ row.isActive ? 'Active' : 'Inactive' }}</td>
             <td>{{ row.allowsFinancialReports ? 'Approved' : 'Not approved' }}</td>
-            <td><button class="btn btn-sm btn-outline-primary" :disabled="saving || loading" @click="edit(row)">Edit</button></td>
+            <td><button class="btn btn-sm btn-outline-primary" :disabled="saving || loading || sending" @click="edit(row)">Edit</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary ms-2" :disabled="sending || saving || loading || !row.isActive" @click="sendTest(row)">Test email</button></td>
           </tr>
         </tbody>
       </table>
