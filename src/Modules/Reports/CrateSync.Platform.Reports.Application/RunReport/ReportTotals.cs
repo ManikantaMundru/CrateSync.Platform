@@ -35,13 +35,17 @@ public static class ReportTotals
             var money = key is "GrossSales" or "Invoiced" or "Credits" or "Payments" or "Refunds" or "Outstanding" or "Receipts" or "NetCollections"
                 or "PurchaseCost" or "Expenses" or "LandedCost" or "Revenue"
                 or "CostOfGoods" or "GrossProfit" or "CollectedProfit";
+            if (report.Id == "shipment-landed-cost" && (key is "LandedCost" or "PurchaseCost")
+                && rows.Any(row => row[index] is null))
+                continue;
+
             var groups = rows.GroupBy(row => money && currencyIndex >= 0
                 ? row[currencyIndex] as string ?? "Unknown" : null);
 
             foreach (var group in groups.OrderBy(group => group.Key))
             {
                 // A partial total must never be presented as complete.
-                if (key is "CostOfGoods" or "GrossProfit" or "LandedCost" or "PurchaseCost"
+                if ((key is "CostOfGoods" or "GrossProfit" or "LandedCost" or "PurchaseCost")
                     && group.Any(row => row[index] is null))
                     continue;
                 if (money && (group.Key is null or "Unknown" or ""))
