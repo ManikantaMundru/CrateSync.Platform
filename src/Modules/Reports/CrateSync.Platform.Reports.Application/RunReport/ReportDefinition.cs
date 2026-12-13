@@ -63,6 +63,29 @@ public static class ReportCatalogue
              Text("Product", "Product"), Text("Variety", "Variety"), Text("Origin", "Origin"), Text("Batch", "Batch"),
              Text("Status", "Status"), Number("Quantity", "Transfer quantity"), Number("Accepted", "Accepted"),
              Number("Damaged", "Damaged"), Number("Missing", "Missing")]),
+        new("receivables-ageing", "Customer receivables ageing", "Finance",
+            "Current positive balances grouped by customer, currency and due-date age.", true, false, false,
+            [Text("Customer", "Customer"), Text("Currency", "Currency"), Text("AgeBucket", "Due-date band"),
+             Number("Invoices", "Invoices"), Number("Outstanding", "Outstanding")]),
+        new("customer-collections", "Customer collections and refunds", "Finance",
+            "Valid customer receipts and refunds in the selected UTC period.", true, true, false,
+            [Date("PaidUtc", "Transaction (UTC)"), Text("InvoiceNumber", "Invoice"), Text("Customer", "Customer"),
+             Text("Direction", "Transaction type"), Text("Currency", "Currency"), Number("Receipts", "Receipts"),
+             Number("Refunds", "Refunds"), Number("NetCollections", "Net collections")]),
+        new("supplier-payables", "Supplier outstanding payments", "Finance",
+            "Current outstanding non-void supplier invoices.", true, false, false,
+            [Text("Supplier", "Supplier"), Text("InvoiceNumber", "Invoice"), Text("Shipment", "Shipment"),
+             Date("InvoiceDateUtc", "Invoice date (UTC)"), Text("Currency", "Currency"),
+             Number("Invoiced", "Invoiced"), Number("Payments", "Payments"), Number("Outstanding", "Outstanding")]),
+        new("shipment-landed-cost", "Shipment landed cost analysis", "Finance",
+            "Current shipment costing, with incomplete costs explicitly identified.", true, false, false,
+            [Text("Shipment", "Shipment"), Text("Origin", "Origin"), Text("Status", "Costing status"),
+             Text("Currency", "Currency"), Number("PurchaseCost", "Purchase cost"),
+             Number("Expenses", "Expenses"), Number("LandedCost", "Complete landed cost"), Text("Warnings", "Warnings")]),
+        Profit("product"),
+        Profit("customer"),
+        Profit("warehouse"),
+        Profit("shipment"),
         new("receivables", "Customer receivables", "Finance",
             "Current positive invoice balances net of credits, payments and refunds; not a historical balance.", true, false, false,
             [Text("InvoiceNumber", "Invoice"), Text("Customer", "Customer"), Date("InvoiceDateUtc", "Invoice date (UTC)"),
@@ -70,6 +93,15 @@ public static class ReportCatalogue
              Number("Credits", "Credits"), Number("Payments", "Payments"), Number("Refunds", "Refunds"),
              Number("Outstanding", "Outstanding"), Number("OverdueDays", "Overdue days")])
     ];
+
+    private static ReportDefinition Profit(string dimension) =>
+        new($"profitability-{dimension}", $"Profitability by {dimension}", "Finance",
+            "Fulfilled sales net of credits, using existing landed-cost and reconciliation rules. Incomplete profit is withheld.",
+            true, true, true,
+            [Text("Group", "Group"), Text("Currency", "Currency"), Number("Revenue", "Net revenue"),
+             Number("CostOfGoods", "Complete cost of goods"), Number("GrossProfit", "Complete gross profit"),
+             Number("Margin", "Gross margin (%)"), Number("CollectedProfit", "Known collected profit"),
+             Number("Incomplete", "Uncosted lines"), Number("Unreconciled", "Unreconciled lines")]);
 
     public static ReportDefinition? Find(string id) => All.SingleOrDefault(report => report.Id == id);
 }
