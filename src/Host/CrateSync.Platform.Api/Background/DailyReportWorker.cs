@@ -1,3 +1,4 @@
+using CrateSync.Platform.Api.Tenancy;
 using CrateSync.Platform.BuildingBlocks.Application.Persistence;
 using CrateSync.Platform.Reports.Application.Delivery;
 using CrateSync.Platform.Reports.Application.RunReport;
@@ -68,15 +69,14 @@ public sealed class DailyReportWorker(
             return;
 
         var report = ReportCatalogue.Find(schedule.ReportId);
-        // The operational SQL reader accepts explicit tenant scope. Finance orchestration
-        // still requires an authenticated tenant context and must not run here.
-        if (report is null || report.RequiresFinance) return;
+        if (report is null) return;
         var connectionFactory = services.GetRequiredService<ISqlConnectionFactory>();
         await using var connection = await connectionFactory.OpenConnectionAsync(token);
         var organisation = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
             "SELECT Name FROM tenancy.Tenants WHERE Id = @TenantId AND Status = 1;",
             new { schedule.TenantId }, cancellationToken: token));
         if (organisation is null) return;
+        services.GetRequiredService<BackgroundReportTenant>().Initialize(schedule.TenantId);
 
         var settings = await services.GetRequiredService<ITenantSettingsProvider>().GetAsync(schedule.TenantId, token);
         if (string.IsNullOrWhiteSpace(settings?.TimeZone) ||
@@ -90,7 +90,8 @@ public sealed class DailyReportWorker(
         if (await db.Deliveries.AnyAsync(x => x.ScheduleId == id && x.LocalDate == date, token)) return;
 
         var recipient = await db.Recipients.AsNoTracking().SingleOrDefaultAsync(x =>
-            x.Id == schedule.RecipientId && x.TenantId == schedule.TenantId && x.IsActive, token);
+            x.Id == schedule.RecipientId && x.TenantId == schedule.TenantId && x.IsActive &&
+            (!report.RequiresFinance || x.AllowsFinancialReports), token);
         if (recipient is null) return;
 
         DateTimeOffset? from = null;
@@ -121,10 +122,11 @@ public sealed class DailyReportWorker(
         try
         {
             var filter = new ReportFilter(schedule.TenantId, null, from, to, now);
-            var result = await services.GetRequiredService<ReportReader>().RunAsync(report, filter, token);
+            var result = await services.GetRequiredService<IReportReader>().RunAsync(report, filter, token);
             var bytes = services.GetRequiredService<IReportWorkbook>().Create(result, filter);
             var current = await db.Recipients.AsNoTracking().SingleOrDefaultAsync(x =>
-                x.Id == schedule.RecipientId && x.TenantId == schedule.TenantId && x.IsActive, token);
+                x.Id == schedule.RecipientId && x.TenantId == schedule.TenantId && x.IsActive &&
+            (!report.RequiresFinance || x.AllowsFinancialReports), token);
             if (current is null || !sender.IsEnabled ||
                 !configuration.GetValue<bool>("Reports:Scheduling:Enabled") ||
                 !await preferences.IsEnabledAsync(schedule.TenantId, token) ||
