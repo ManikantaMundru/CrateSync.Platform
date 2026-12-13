@@ -1,3 +1,4 @@
+using CrateSync.Platform.Tenancy.Infrastructure.Persistence.Activity;
 using CrateSync.Platform.Tenancy.Domain.Tenants;
 using CrateSync.Platform.Tenancy.Domain.Branding;
 using Microsoft.EntityFrameworkCore;
@@ -8,6 +9,8 @@ public sealed class TenancyDbContext(
     DbContextOptions<TenancyDbContext> options)
     : DbContext(options)
 {
+    public DbSet<ActivityEntry> ActivityEntries => Set<ActivityEntry>();
+
     public DbSet<Tenant> Tenants => Set<Tenant>();
 
     public DbSet<TenantAsset> TenantAssets => Set<TenantAsset>();
