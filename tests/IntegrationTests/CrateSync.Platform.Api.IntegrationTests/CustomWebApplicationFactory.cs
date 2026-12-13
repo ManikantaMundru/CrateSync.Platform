@@ -73,6 +73,8 @@ public sealed class CustomWebApplicationFactory
     private Dictionary<string, string?> TestConfiguration() => new()
     {
         ["Outbox:Enabled"] = "false",
+        ["Reports:Scheduling:Enabled"] = "false",
+        ["Reports:Email:Enabled"] = "false",
         ["ConnectionStrings:Database"] = ConnectionString,
         ["ConnectionStrings:CrateSync"] = ConnectionString
     };

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { apiFetch } from '@/services/api'
 
 interface Report { id: string; title: string; requiresFinance: boolean }
-interface Recipient { id: string; name: string; email: string; isActive: boolean }
+interface Recipient { id: string; name: string; email: string; isActive: boolean; allowsFinancialReports: boolean }
 interface Schedule { id: string; reportId: string; recipientId: string; localMinute: number; enabled: boolean }
 interface Delivery { scheduleId: string; reportId: string; recipientId: string; localDate: string; status: string; startedAtUtc: string }
 const reports = ref<Report[]>([])
@@ -17,7 +17,8 @@ const selected = ref<string[]>([])
 const time = ref('07:00')
 const busy = ref(false)
 const error = ref('')
-const activeRecipients = computed(() => recipients.value.filter(row => row.isActive))
+const activeRecipients = computed(() => recipients.value.filter(row => row.isActive &&
+  (!reports.value.find(report => report.id === reportId.value)?.requiresFinance || row.allowsFinancialReports)))
 let request: AbortController | undefined
 function label(id: string) { return reports.value.find(row => row.id === id)?.title ?? id }
 function recipientLabel(id: string) { return recipients.value.find(row => row.id === id)?.name ?? id }
@@ -43,7 +44,7 @@ async function refresh(signal: AbortSignal, nextPage = 1) {
     apiFetch<{ items: Delivery[]; hasMore: boolean }>(`/api/reports/schedules/history?page=${nextPage}`, { signal }),
   ])
   if (signal.aborted) return
-  reports.value = items.filter(item => !item.requiresFinance)
+  reports.value = items
   recipients.value = people
   schedules.value = jobs
   history.value = deliveries.items
@@ -74,6 +75,21 @@ function toggle(row: Schedule) {
     if (!signal.aborted) await refresh(signal, page.value)
   })
 }
+watch(activeRecipients, people => {
+  selected.value = selected.value.filter(id => people.some(person => person.id === id))
+})
+const notice = ref('')
+function sendNow(row: Schedule) {
+  if (!window.confirm('Send this report now? This counts as today’s scheduled delivery.')) return
+  return perform(async signal => {
+    notice.value = ''
+    await apiFetch(`/api/reports/schedules/${row.id}/send-now`, { method: 'POST', signal })
+    if (!signal.aborted) {
+      notice.value = 'Report accepted by SMTP.'
+      await refresh(signal)
+    }
+  })
+}
 onMounted(() => load())
 onBeforeUnmount(() => request?.abort())
 </script>
@@ -81,7 +97,8 @@ onBeforeUnmount(() => request?.abort())
 <template>
   <section class="section-block">
     <h2 class="h5">Scheduled reports</h2>
-    <p class="text-body-secondary">Choose an operational report, recipients and a daily time in your organisation's time zone. Period reports cover the previous local day.</p>
+    <p class="text-body-secondary">Choose a report, recipients and a daily time in your organisation's time zone. Period reports cover the previous local day.</p>
+    <div v-if="notice" class="alert alert-success" role="status">{{ notice }}</div>
     <div v-if="error" class="alert alert-danger" role="alert">{{ error }}</div>
     <form class="card card-body mb-3" @submit.prevent="create">
       <div class="row g-3">
@@ -115,7 +132,8 @@ onBeforeUnmount(() => request?.abort())
           <tr v-for="row in schedules" :key="row.id">
             <td>{{ label(row.reportId) }}</td><td>{{ recipientLabel(row.recipientId) }}</td>
             <td>{{ displayTime(row.localMinute) }}</td><td>{{ row.enabled ? 'Enabled' : 'Disabled' }}</td>
-            <td><button class="btn btn-sm btn-outline-primary" :disabled="busy" @click="toggle(row)">{{ row.enabled ? 'Disable' : 'Enable' }}</button></td>
+            <td><button class="btn btn-sm btn-outline-primary" :disabled="busy" @click="toggle(row)">{{ row.enabled ? 'Disable' : 'Enable' }}</button>
+              <button class="btn btn-sm btn-outline-secondary ms-2" :disabled="busy" @click="sendNow(row)">Send now</button></td>
           </tr>
         </tbody>
       </table>

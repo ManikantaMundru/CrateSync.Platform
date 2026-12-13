@@ -118,6 +118,7 @@ builder.Services.AddAuthorization(options =>
                 new TenantAdminRequirement()));
 });
 
+builder.Services.AddScoped<BackgroundReportTenant>();
 builder.Services.AddScoped<ITenantContext, HttpTenantContext>();
 builder.Services.AddScoped<ICurrentTenantAccessService, CurrentTenantAccessService>();
 builder.Services.AddScoped<ISalesCreditOverrideAuthorization, SalesCreditOverrideAuthorization>();
@@ -145,7 +146,8 @@ builder.Services.AddSalesApplication();
 builder.Services.AddSalesInfrastructure(builder.Configuration);
 builder.Services.AddHostedService<OutboxWorker>();
 builder.Services.AddHostedService<OutboxRetentionWorker>();
-builder.Services.AddHostedService<DailyReportWorker>();
+builder.Services.AddSingleton<DailyReportWorker>();
+builder.Services.AddHostedService<DailyReportWorker>(services => services.GetRequiredService<DailyReportWorker>());
 
 builder.Services.AddScoped<ProfitabilityReportService>();
 builder.Services.AddDashboardApplication();
