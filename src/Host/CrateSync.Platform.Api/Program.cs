@@ -1,3 +1,5 @@
+using CrateSync.Platform.Reports.Application.Delivery;
+using CrateSync.Platform.Reports.Infrastructure.Delivery;
 using CrateSync.Platform.Reports.Application.Recipients;
 using CrateSync.Platform.Reports.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -154,6 +156,7 @@ builder.Services.AddDbContext<ReportsDbContext>(options =>
             ?? throw new InvalidOperationException("Connection string 'CrateSync' was not found."),
         sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "reports")));
 builder.Services.AddScoped<IReportRecipientStore, ReportRecipientStore>();
+builder.Services.AddScoped<IReportEmailSender, MailKitReportEmailSender>();
 
 builder.Services.AddFinanceApplication();
 builder.Services.AddFinanceInfrastructure(builder.Configuration);
