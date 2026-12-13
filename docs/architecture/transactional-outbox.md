@@ -38,3 +38,7 @@ Each API instance waits one interval before its first sweep and removes at most 
 ## Reliability regression tests
 
 `OutboxReliabilityTests` uses the generated isolated SQL Server test database and disabled background workers. It covers bounded retention, preservation of pending and failed rows, retry eligibility and history, shared application lock contention, and rejection of tenant administrator requests. Run the API integration test project with its existing SQL Server configuration. These tests do not yet simulate invoice consumer crashes or prove end-to-end invoice idempotency; those require a separate fulfilment/replay journey.
+
+## Invoice handoff replay regression
+
+`InvoiceOutboxReplayTests` uses the real commercial issuance service, SQL outbox dispatcher and Finance registration handler against the isolated integration database. It seeds the durable state after commercial issuance but before Finance registration, dispatches the stored event, then simulates lost acknowledgement by resetting the test row and dispatching again. Both stores must retain the original invoice ID and number, with one row per order and no additional sequence allocation. A separate invalid-event test verifies failure metadata and pending status without invoice creation. This simulates crash recovery state rather than killing a process, and starts at the outbox boundary rather than executing a full sales fulfilment journey. No production replay action is introduced. Tests require local SQL Server execution.
