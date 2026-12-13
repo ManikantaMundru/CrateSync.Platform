@@ -19,17 +19,7 @@ internal sealed class SalesOutboxDispatcher(
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
-        var lockResult = await connection.ExecuteScalarAsync<int>(new CommandDefinition("""
-            DECLARE @result int;
-            EXEC @result = sys.sp_getapplock
-                @Resource = 'CrateSync:Sales:Outbox',
-                @LockMode = 'Exclusive',
-                @LockOwner = 'Transaction',
-                @LockTimeout = 0;
-            SELECT @result;
-            """, transaction: transaction, cancellationToken: cancellationToken));
-
-        if (lockResult < 0)
+        if (!await SalesOutboxLock.TryAcquireAsync(connection, transaction, cancellationToken))
             return false;
 
         var message = await connection.QuerySingleOrDefaultAsync<PendingMessage>(new CommandDefinition("""
