@@ -21,3 +21,11 @@ Eight reports add receivables ageing by due date, customer receipts and refunds 
 ## Recipient directory
 
 Reports owns `reports.Recipients` and its migration history. TenantOwner and SuperAdmin in a tenant context may list, create and edit recipients; deactivate rather than delete. Recipient addresses are independent of user accounts, normalized for tenant-scoped uniqueness, and finance approval is explicit (default false in UI). Approval is an administrator declaration, not address ownership verification. No SMTP or schedules yet. Future delivery must recheck active status and approval at execution time. Apply `./scripts/Update-Database.ps1 -Module Reports` with API stopped; IdentityServer can stay running. Migration snapshot is manually authored and requires local EF verification.
+
+## SMTP delivery foundation
+
+MailKit 5.1.0 (MIT) provides SMTP and MimeKit MIME composition. Configure Reports:Email:Enabled, Host, Port, Security (StartTls or SslOnConnect), FromAddress, FromName, and optional Username/Password pair for an authenticated relay. Supply credentials via environment variables or a secret store, never source control. Enabled defaults false; TLS is mandatory and normal certificate validation remains enabled. A 30-second operation timeout and 10 MiB raw attachment cap apply; provider message limits may be lower. TLS protects the connection to the relay, not end-to-end confidentiality.
+
+Owner-authorized POST /api/reports/recipients/{id}/test-email sends only a fixed, data-free message to an active stored recipient in the current tenant. The endpoint is rate-limited to five requests per minute per API instance (shared across tenants), with no automatic retries. A successful response means SMTP accepted the message, not proof of inbox delivery. A timeout can leave acceptance uncertain. Error logs contain tenant/recipient IDs and exception type, not credentials, email addresses or message content.
+
+The reusable HTML/plain-text template uses HTML encoding, currency-separated report totals and an XLSX attachment. No endpoint sends actual business reports yet; future scheduled delivery must revalidate active recipient and finance approval and tenant permissions. No migration. Build, package restore, SMTP and browser tests pending.
