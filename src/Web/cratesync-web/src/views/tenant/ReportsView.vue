@@ -9,13 +9,14 @@ interface Definition {
   usesDateRange: boolean; usesWarehouse: boolean; columns: Column[]
 }
 type Cell = string | number | null
-interface ReportResult { report: Definition; asOfUtc: string; rows: Cell[][] }
+interface ReportResult { report: Definition; asOfUtc: string; rows: Cell[][]; totals?: { label: string; currency: string | null; value: number }[] }
 interface Warehouse { id: string; name: string }
 
 const auth = useAuthStore()
 const definitions = ref<Definition[]>([])
 const warehouses = ref<Warehouse[]>([])
 const reportId = ref('')
+const search = ref('')
 const warehouseId = ref('')
 const today = () => new Date().toISOString().slice(0, 10)
 const from = ref(today().slice(0, 8) + '01')
@@ -67,6 +68,7 @@ async function loadCatalogue() {
   warehouses.value = []
   reportId.value = ''
   warehouseId.value = ''
+  search.value = ''
   if (!auth.isAuthenticated || !auth.me?.currentTenant) return
   const controller = new AbortController()
   catalogueRequest = controller
@@ -91,6 +93,7 @@ function queryPath(excel = false) {
     if (to.value) query.set('to', to.value)
   }
   if (selected.usesWarehouse && warehouseId.value) query.set('warehouseId', warehouseId.value)
+  if (search.value.trim()) query.set('search', search.value.trim())
   return `/api/reports/${encodeURIComponent(selected.id)}${excel ? '/excel' : ''}?${query}`
 }
 
@@ -146,7 +149,7 @@ function format(value: Cell | undefined, type: string) {
 }
 
 watch(() => [auth.isAuthenticated, auth.me?.userId, auth.me?.currentTenant?.tenantId, auth.me?.currentTenant?.roles.join(',')], loadCatalogue, { immediate: true, flush: 'sync' })
-watch([reportId, warehouseId, from, to], invalidate, { flush: 'sync' })
+watch([reportId, warehouseId, from, to, search], invalidate, { flush: 'sync' })
 onBeforeUnmount(() => { catalogueRequest?.abort(); invalidate() })
 </script>
 
@@ -184,6 +187,11 @@ onBeforeUnmount(() => { catalogueRequest?.abort(); invalidate() })
             <option v-for="warehouse in warehouses" :key="warehouse.id" :value="warehouse.id">{{ warehouse.name }}</option>
           </select>
         </div>
+        <div class="col-12 col-lg-4">
+          <label for="report-search" class="form-label">Search report text</label>
+          <input id="report-search" v-model="search" class="form-control" maxlength="100"
+                 placeholder="Customer, product, batch, status…">
+        </div>
         <div class="col-12 d-flex flex-wrap gap-2">
           <button class="btn btn-primary" :disabled="!definition || loading || exporting">Run report</button>
           <button type="button" class="btn btn-outline-success" :disabled="!result || loading || exporting" @click="download">
@@ -198,6 +206,14 @@ onBeforeUnmount(() => { catalogueRequest?.abort(); invalidate() })
         <div class="card-body">
           <h2 class="h5">{{ result.report.title }}</h2>
           <p class="text-body-secondary small">{{ result.rows.length.toLocaleString() }} rows · Generated {{ format(result.asOfUtc, 'datetime') }} UTC</p>
+          <div v-if="result.totals?.length" class="row g-2 mb-3">
+            <div v-for="metric in result.totals" :key="metric.label + ':' + metric.currency" class="col-6 col-lg-3">
+              <div class="border rounded p-3 h-100">
+                <div class="small text-body-secondary">{{ metric.label }}</div>
+                <div class="h5 mb-0">{{ metric.currency ?? '' }} {{ format(metric.value, 'number') }}</div>
+              </div>
+            </div>
+          </div>
           <p v-if="!result.rows.length">No matching records.</p>
           <div v-else class="table-responsive">
             <table class="table table-striped table-hover align-middle">
