@@ -16,6 +16,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../Modules/Reports/CrateSync.Platform.Reports.Application/CrateSync.Platform.Reports.Application.csproj" />
+    <ProjectReference Include="../../Modules/Reports/CrateSync.Platform.Reports.Infrastructure/CrateSync.Platform.Reports.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Dashboard\CrateSync.Platform.Dashboard.Application\CrateSync.Platform.Dashboard.Application.csproj" />
     <ProjectReference Include="..\..\Modules\Dashboard\CrateSync.Platform.Dashboard.Contracts\CrateSync.Platform.Dashboard.Contracts.csproj" />
     <ProjectReference Include="..\..\Modules\Dashboard\CrateSync.Platform.Dashboard.Infrastructure\CrateSync.Platform.Dashboard.Infrastructure.csproj" />
