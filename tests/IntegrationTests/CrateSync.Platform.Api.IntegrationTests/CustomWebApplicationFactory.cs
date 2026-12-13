@@ -1,3 +1,4 @@
+using CrateSync.Platform.Reports.Infrastructure.Persistence;
 using CrateSync.Platform.Catalog.Infrastructure.Persistence;
 using CrateSync.Platform.Warehousing.Infrastructure.Persistence;
 using CrateSync.Platform.TradingPartners.Infrastructure.Persistence;
@@ -273,6 +274,9 @@ public sealed class CustomWebApplicationFactory
             VerifyTestDatabase(invoicing);
             await finance.Database.MigrateAsync();
             await invoicing.Database.MigrateAsync();
+            var reports = scope.ServiceProvider.GetRequiredService<ReportsDbContext>();
+            VerifyTestDatabase(reports);
+            await reports.Database.MigrateAsync();
 
             await using (var connection = await scope.ServiceProvider
                 .GetRequiredService<ISqlConnectionFactory>()
