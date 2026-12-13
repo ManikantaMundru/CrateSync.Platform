@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { apiFetch, apiResponse } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
+import ReportSchedulesPanel from './ReportSchedulesPanel.vue'
 import ReportRecipientsPanel from './ReportRecipientsPanel.vue'
 
 interface Column { key: string; label: string; type: string }
@@ -15,8 +16,8 @@ interface Warehouse { id: string; name: string }
 
 const auth = useAuthStore()
 const canManageRecipients = computed(() => auth.isAuthenticated && !!auth.me?.currentTenant &&
-  (auth.isSuperAdmin || auth.me.currentTenant.roles.includes('TenantOwner')))
-const activeTab = ref<'reports' | 'recipients'>('reports')
+  (auth.isSuperAdmin || auth.me.currentTenant.roles.some(role => ['TenantOwner', 'TenantAdmin', 'Finance'].includes(role))))
+const activeTab = ref<'reports' | 'recipients' | 'schedules'>('reports')
 const definitions = ref<Definition[]>([])
 const warehouses = ref<Warehouse[]>([])
 const reportId = ref('')
@@ -170,8 +171,10 @@ onBeforeUnmount(() => { catalogueRequest?.abort(); invalidate() })
     <div v-if="canManageRecipients" class="d-flex gap-2 mb-3">
       <button type="button" class="btn" :class="activeTab === 'reports' ? 'btn-primary' : 'btn-outline-primary'" @click="activeTab = 'reports'">Reports</button>
       <button type="button" class="btn" :class="activeTab === 'recipients' ? 'btn-primary' : 'btn-outline-primary'" @click="invalidate(); activeTab = 'recipients'">Email recipients</button>
+      <button type="button" class="btn" :class="activeTab === 'schedules' ? 'btn-primary' : 'btn-outline-primary'" @click="invalidate(); activeTab = 'schedules'">Scheduled reports</button>
     </div>
-    <ReportRecipientsPanel v-if="activeTab === 'recipients' && canManageRecipients"
+    <ReportSchedulesPanel v-if="activeTab === 'schedules' && canManageRecipients" :key="auth.me?.currentTenant?.tenantId + ':' + auth.me?.userId" />
+    <ReportRecipientsPanel v-else-if="activeTab === 'recipients' && canManageRecipients"
       :key="auth.me?.currentTenant?.tenantId + ':' + auth.me?.userId" />
     <section v-else class="section-block">
       <form class="row g-3 align-items-end mb-3" @submit.prevent="run">
