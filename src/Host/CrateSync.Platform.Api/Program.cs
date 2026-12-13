@@ -142,7 +142,8 @@ builder.Services.AddHostedService<OutboxRetentionWorker>();
 builder.Services.AddScoped<ProfitabilityReportService>();
 builder.Services.AddDashboardApplication();
 builder.Services.AddDashboardInfrastructure();
-builder.Services.AddScoped<IReportReader, ReportReader>();
+builder.Services.AddScoped<ReportReader>();
+builder.Services.AddScoped<IReportReader, FinancialReportReader>();
 builder.Services.AddScoped<IReportWorkbook, ReportWorkbook>();
 
 builder.Services.AddFinanceApplication();
