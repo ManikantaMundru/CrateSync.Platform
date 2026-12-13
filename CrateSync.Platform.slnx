@@ -56,6 +56,10 @@
     <Project Path="src/Modules/Invoicing/CrateSync.Platform.Invoicing.Domain/CrateSync.Platform.Invoicing.Domain.csproj" />
     <Project Path="src/Modules/Invoicing/CrateSync.Platform.Invoicing.Infrastructure/CrateSync.Platform.Invoicing.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Reports/">
+    <Project Path="src/Modules/Reports/CrateSync.Platform.Reports.Application/CrateSync.Platform.Reports.Application.csproj" />
+    <Project Path="src/Modules/Reports/CrateSync.Platform.Reports.Infrastructure/CrateSync.Platform.Reports.Infrastructure.csproj" />
+  </Folder>
   <Folder Name="/src/Modules/Sales/">
     <Project Path="src/Modules/Sales/CrateSync.Platform.Sales.Application/CrateSync.Platform.Sales.Application.csproj" />
     <Project Path="src/Modules/Sales/CrateSync.Platform.Sales.Contracts/CrateSync.Platform.Sales.Contracts.csproj" />
