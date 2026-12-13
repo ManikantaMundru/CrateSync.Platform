@@ -1,3 +1,4 @@
+using CrateSync.Platform.Api.Background;
 using CrateSync.Platform.Api.Authorization;
 using CrateSync.Platform.BuildingBlocks.Application;
 using CrateSync.Platform.Identity.Domain.Authorization;
@@ -85,6 +86,29 @@ public sealed class ReportSchedulesController(
         schedule.Enabled = request.Enabled.Value;
         await db.SaveChangesAsync(token);
         return NoContent();
+    }
+
+    [HttpPost("{id:guid}/send-now")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("report-email-test")]
+    public async Task<IActionResult> SendNow(Guid id, [FromServices] DailyReportWorker worker, CancellationToken token)
+    {
+        if (!await Allowed(token)) return Forbid();
+        var schedule = await db.Schedules.AsNoTracking().SingleOrDefaultAsync(x =>
+            x.Id == id && x.TenantId == tenant.TenantId, token);
+        if (schedule is null) return NotFound();
+        var report = ReportCatalogue.Find(schedule.ReportId);
+        if (report is null) return NotFound();
+        if (report.RequiresFinance && !await CanFinance(token)) return Forbid();
+
+        Response.Headers.CacheControl = "no-store";
+        var status = await worker.RunAsync(id, token, tenant.TenantId);
+        return status switch
+        {
+            "Accepted" => Ok(new { status }),
+            "AlreadyAttempted" => Conflict(new { title = "Today's delivery was already attempted. Check history." }),
+            "Skipped" => Conflict(new { title = "Delivery is unavailable. Check email switches, recipient and organisation time zone." }),
+            _ => StatusCode(502, new { title = "Delivery failed or could not be confirmed. Check history before retrying." })
+        };
     }
 
     private async Task<string[]> AllowedReportIds(CancellationToken token)
