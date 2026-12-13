@@ -118,6 +118,7 @@ builder.Services.AddAuthorization(options =>
                 new TenantAdminRequirement()));
 });
 
+builder.Services.AddScoped<BackgroundReportTenant>();
 builder.Services.AddScoped<ITenantContext, HttpTenantContext>();
 builder.Services.AddScoped<ICurrentTenantAccessService, CurrentTenantAccessService>();
 builder.Services.AddScoped<ISalesCreditOverrideAuthorization, SalesCreditOverrideAuthorization>();
