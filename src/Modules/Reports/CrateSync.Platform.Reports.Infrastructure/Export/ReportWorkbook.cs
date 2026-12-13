@@ -21,7 +21,8 @@ public sealed class ReportWorkbook : IReportWorkbook
             ? $"Period UTC: {filter.FromUtc:yyyy-MM-dd} to {filter.ToUtc?.AddDays(-1):yyyy-MM-dd} inclusive"
             : "Current snapshot; not a historical balance.";
         sheet.Cell(5, 1).Value = $"Rows: {result.Rows.Count}; Warehouse: {filter.WarehouseId?.ToString() ?? "All / not applicable"}";
-        const int header = 7;
+        sheet.Cell(6, 1).Value = $"Search: {filter.Search ?? "All"}";
+        const int header = 8;
 
         for (var index = 0; index < columns.Count; index++)
         {
@@ -40,6 +41,10 @@ public sealed class ReportWorkbook : IReportWorkbook
                     case DateTimeOffset timestamp:
                         cell.Value = timestamp.UtcDateTime;
                         cell.Style.DateFormat.Format = "yyyy-mm-dd hh:mm";
+                        break;
+                    case DateTime date:
+                        cell.Value = date;
+                        cell.Style.DateFormat.Format = "yyyy-mm-dd";
                         break;
                     case int number: cell.Value = number; break;
                     case long number: cell.Value = number; break;
@@ -62,6 +67,28 @@ public sealed class ReportWorkbook : IReportWorkbook
         if (result.Rows.Count > 0)
             sheet.Range(header, 1, header + result.Rows.Count, columns.Count).SetAutoFilter();
         sheet.SheetView.FreezeRows(header);
+        if (result.Totals is { Count: > 0 })
+        {
+            var summary = workbook.Worksheets.Add("Summary");
+            summary.Cell(1, 1).Value = result.Report.Title;
+            summary.Cell(1, 1).Style.Font.Bold = true;
+            summary.Cell(2, 1).Value = "Totals for all matching rows; currency amounts are separate.";
+            summary.Cell(4, 1).Value = "Metric";
+            summary.Cell(4, 2).Value = "Currency";
+            summary.Cell(4, 3).Value = "Total";
+            summary.Range(4, 1, 4, 3).Style.Font.Bold = true;
+            for (var index = 0; index < result.Totals.Count; index++)
+            {
+                var metric = result.Totals[index];
+                summary.Cell(index + 5, 1).Value = metric.Label;
+                summary.Cell(index + 5, 2).Value = metric.Currency ?? "";
+                summary.Cell(index + 5, 3).Value = (double)metric.Value;
+            }
+            summary.Column(1).Width = 28;
+            summary.Column(2).Width = 15;
+            summary.Column(3).Width = 22;
+            summary.Column(3).Style.NumberFormat.Format = "#,##0.##";
+        }
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
         return stream.ToArray();

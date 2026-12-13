@@ -31,19 +31,19 @@ public sealed class ReportsController(
 
     [HttpGet("{id}")]
     public Task<IActionResult> Run(
-        string id, DateOnly? from, DateOnly? to, Guid? warehouseId,
+        string id, DateOnly? from, DateOnly? to, Guid? warehouseId, string? search,
         CancellationToken cancellationToken) =>
-        ExecuteAsync(id, from, to, warehouseId, false, cancellationToken);
+        ExecuteAsync(id, from, to, warehouseId, search, false, cancellationToken);
 
     [HttpGet("{id}/excel")]
     public Task<IActionResult> Excel(
-        string id, DateOnly? from, DateOnly? to, Guid? warehouseId,
+        string id, DateOnly? from, DateOnly? to, Guid? warehouseId, string? search,
         CancellationToken cancellationToken) =>
-        ExecuteAsync(id, from, to, warehouseId, true, cancellationToken);
+        ExecuteAsync(id, from, to, warehouseId, search, true, cancellationToken);
 
     private async Task<IActionResult> ExecuteAsync(
         string id, DateOnly? from, DateOnly? to, Guid? warehouseId,
-        bool export, CancellationToken cancellationToken)
+        string? search, bool export, CancellationToken cancellationToken)
     {
         var permissions = await GetPermissionsAsync(cancellationToken);
         if (!permissions.Allowed)
@@ -56,6 +56,10 @@ public sealed class ReportsController(
             return Forbid();
         if ((!report.UsesWarehouse && warehouseId.HasValue) || warehouseId == Guid.Empty)
             return BadRequest(new { title = "Invalid warehouse filter." });
+
+        search = search?.Trim();
+        if (search?.Length > 100)
+            return BadRequest(new { title = "Search must be at most 100 characters." });
 
         var now = clock.GetUtcNow();
         var today = DateOnly.FromDateTime(now.UtcDateTime);
@@ -76,7 +80,7 @@ public sealed class ReportsController(
             return BadRequest(new { title = "This report is a current snapshot and does not accept dates." });
         }
 
-        var filter = new ReportFilter(tenant.TenantId, warehouseId, start, end, now);
+        var filter = new ReportFilter(tenant.TenantId, warehouseId, start, end, now, search);
         Response.Headers.CacheControl = "no-store";
         try
         {
