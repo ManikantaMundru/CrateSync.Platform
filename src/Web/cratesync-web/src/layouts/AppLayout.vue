@@ -285,6 +285,15 @@ function changeTheme(
             <span>{{ link.label }}</span>
           </RouterLink>
         </template>
+        <RouterLink
+          class="nav-entry"
+          :class="{ active: isActive('/docs') }"
+          to="/docs"
+          @click="closeSidebar"
+        >
+          <i class="nav-icon cil-list" aria-hidden="true" />
+          <span>Docs</span>
+        </RouterLink>
       </nav>
 
       <div class="sidebar-footer">
