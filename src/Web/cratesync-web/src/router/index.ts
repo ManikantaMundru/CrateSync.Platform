@@ -178,6 +178,12 @@ export const router = createRouter({
           meta: { requiresTenant: true, title: 'Sales' },
         },
         {
+          path: 'tenant/:tenantId/reports',
+          name: 'reports',
+          component: () => import('@/views/tenant/ReportsView.vue'),
+          meta: { requiresTenant: true, title: 'Reports' },
+        },
+        {
           path: 'tenant/:tenantId/finance',
           name: 'finance',
           component: () => import('@/views/tenant/FinanceManagementView.vue'),
@@ -247,6 +253,8 @@ router.beforeEach(async (to) => {
   if (to.meta.requiresTenant && current?.accessMode !== 'SuperAdmin') {
     const roles = current?.roles ?? []
     const financial = roles.includes('TenantOwner') || roles.includes('Finance')
+    if (to.name === 'reports' && !financial && !roles.includes('TenantAdmin'))
+      return current?.path ?? { name: 'home' }
     if (to.meta.title === 'Finance' && !financial)
       return current?.path ?? { name: 'home' }
     if (!financial && !roles.includes('TenantAdmin') && !roles.includes('Viewer') &&
