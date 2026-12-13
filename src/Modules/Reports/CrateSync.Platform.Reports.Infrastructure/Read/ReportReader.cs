@@ -281,5 +281,5 @@ public sealed class ReportReader(ISqlConnectionFactory connectionFactory) : IRep
 
 public sealed class ReportLimitException : Exception
 {
-    public ReportLimitException() : base("Report exceeds 10,000 rows. Narrow the filters or request a smaller reporting period.") { }
+    public ReportLimitException(string message = "Report exceeds 10,000 rows. Narrow the filters or request a smaller reporting period.") : base(message) { }
 }
