@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { apiFetch, apiResponse } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
+import ReportRecipientsPanel from './ReportRecipientsPanel.vue'
 
 interface Column { key: string; label: string; type: string }
 interface Definition {
@@ -13,6 +14,9 @@ interface ReportResult { report: Definition; asOfUtc: string; rows: Cell[][]; to
 interface Warehouse { id: string; name: string }
 
 const auth = useAuthStore()
+const canManageRecipients = computed(() => auth.isAuthenticated && !!auth.me?.currentTenant &&
+  (auth.isSuperAdmin || auth.me.currentTenant.roles.includes('TenantOwner')))
+const activeTab = ref<'reports' | 'recipients'>('reports')
 const definitions = ref<Definition[]>([])
 const warehouses = ref<Warehouse[]>([])
 const reportId = ref('')
@@ -63,6 +67,7 @@ function invalidate() {
 
 async function loadCatalogue() {
   catalogueRequest?.abort()
+  activeTab.value = 'reports'
   invalidate()
   definitions.value = []
   warehouses.value = []
@@ -162,7 +167,13 @@ onBeforeUnmount(() => { catalogueRequest?.abort(); invalidate() })
         <p>Analyse operational and financial records and export a complete filtered workbook.</p>
       </div>
     </div>
-    <section class="section-block">
+    <div v-if="canManageRecipients" class="d-flex gap-2 mb-3">
+      <button type="button" class="btn" :class="activeTab === 'reports' ? 'btn-primary' : 'btn-outline-primary'" @click="activeTab = 'reports'">Reports</button>
+      <button type="button" class="btn" :class="activeTab === 'recipients' ? 'btn-primary' : 'btn-outline-primary'" @click="invalidate(); activeTab = 'recipients'">Email recipients</button>
+    </div>
+    <ReportRecipientsPanel v-if="activeTab === 'recipients' && canManageRecipients"
+      :key="auth.me?.currentTenant?.tenantId + ':' + auth.me?.userId" />
+    <section v-else class="section-block">
       <form class="row g-3 align-items-end mb-3" @submit.prevent="run">
         <div class="col-12 col-lg-4">
           <label for="report" class="form-label">Report</label>

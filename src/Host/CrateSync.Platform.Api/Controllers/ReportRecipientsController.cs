@@ -1,0 +1,66 @@
+using System.Net.Mail;
+using CrateSync.Platform.Api.Authorization;
+using CrateSync.Platform.BuildingBlocks.Application;
+using CrateSync.Platform.Identity.Domain.Authorization;
+using CrateSync.Platform.Reports.Application.Recipients;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace CrateSync.Platform.Api.Controllers;
+
+[ApiController]
+[Authorize]
+[Route("api/reports/recipients")]
+public sealed class ReportRecipientsController(
+    ITenantContext tenant, ICurrentTenantAccessService access, IReportRecipientStore store) : ControllerBase
+{
+    [HttpGet]
+    public async Task<IActionResult> List(CancellationToken cancellationToken)
+    {
+        if (!await CanManageAsync(cancellationToken))
+            return Forbid();
+
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await store.ListAsync(tenant.TenantId, cancellationToken));
+    }
+
+    [HttpPost]
+    public Task<IActionResult> Create(SaveReportRecipient request, CancellationToken cancellationToken) =>
+        SaveAsync(null, request, cancellationToken);
+
+    [HttpPut("{id:guid}")]
+    public Task<IActionResult> Update(Guid id, SaveReportRecipient request, CancellationToken cancellationToken) =>
+        SaveAsync(id, request, cancellationToken);
+
+    private async Task<IActionResult> SaveAsync(Guid? id, SaveReportRecipient request, CancellationToken cancellationToken)
+    {
+        if (!await CanManageAsync(cancellationToken))
+            return Forbid();
+
+        var email = request.Email?.Trim();
+        if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Trim().Length > 150 ||
+            string.IsNullOrWhiteSpace(email) || email.Length > 254 ||
+            email.Any(char.IsControl) || !MailAddress.TryCreate(email, out var parsed) ||
+            !string.Equals(parsed.Address, email, StringComparison.Ordinal) ||
+            request.Department?.Trim().Length > 100)
+            return BadRequest(new { title = "Enter a name, a valid email address and an optional department." });
+
+        Response.Headers.CacheControl = "no-store";
+        try
+        {
+            var saved = await store.SaveAsync(tenant.TenantId, id, request, cancellationToken);
+            if (saved is null)
+                return NotFound();
+            return id.HasValue ? Ok(saved) : StatusCode(StatusCodes.Status201Created, saved);
+        }
+        catch (DuplicateRecipientException exception)
+        {
+            return Conflict(new { title = exception.Message });
+        }
+    }
+
+    private async Task<bool> CanManageAsync(CancellationToken cancellationToken) =>
+        tenant.HasTenant && await access.HasTenantAccessAsync(cancellationToken) &&
+        await access.HasTenantWideReadAsync(cancellationToken) &&
+        await access.HasPermissionAsync(TenantPermission.ManageReportRecipients, cancellationToken);
+}

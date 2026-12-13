@@ -11,7 +11,8 @@ public enum TenantPermission
     ApprovePricing,
     ViewCustomerInvoices,
     RecordCustomerPayments,
-    ViewActivityHistory
+    ViewActivityHistory,
+    ManageReportRecipients
 }
 
 public static class TenantPermissions

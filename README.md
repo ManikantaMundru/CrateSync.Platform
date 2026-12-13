@@ -336,3 +336,5 @@ if ($testExitCode -ne 0) { throw "API integration tests failed" }
 Activation links use ASP.NET Identity password-reset tokens. The API generates the token and IdentityServer validates it, so both hosts use the same Data Protection application name (`CrateSync.Platform.Identity`).
 
 For local development both processes run under the same user profile and share the default ASP.NET Core key repository. When API and IdentityServer are deployed to separate machines or containers, configure a persistent shared Data Protection key ring before using manual activation links in that environment.
+
+For the Reports recipient directory migration, stop the API and run `./scripts/Update-Database.ps1 -Module Reports`. IdentityServer need not stop for this additive schema change.

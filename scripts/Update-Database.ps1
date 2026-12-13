@@ -7,7 +7,7 @@ param(
     [string] $Scope = 'All',
 
     [ValidateSet('Tenancy', 'Identity', 'IdentityServer', 'Catalog', 'TradingPartners',
-        'Warehousing', 'InboundLogistics', 'Inventory', 'Sales', 'Finance', 'Invoicing')]
+        'Warehousing', 'InboundLogistics', 'Inventory', 'Sales', 'Finance', 'Invoicing', 'Reports')]
     [string[]] $Module,
 
     [switch] $Check
@@ -30,6 +30,7 @@ $targets = @(
     @{ Module = 'Sales'; Context = 'SalesDbContext' }
     @{ Module = 'Finance'; Context = 'FinanceDbContext' }
     @{ Module = 'Invoicing'; Context = 'InvoicingDbContext' }
+    @{ Module = 'Reports'; Context = 'ReportsDbContext' }
 )
 
 # Select contexts without building the other host or any test projects.
