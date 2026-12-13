@@ -19,6 +19,7 @@ const saving = ref(false)
 const error = ref('')
 const notice = ref('')
 const sending = ref(false)
+const emailEnabled = ref(false)
 let testRequest: AbortController | undefined
 let request: AbortController | undefined
 let mutation: AbortController | undefined
@@ -48,10 +49,13 @@ async function load() {
   const controller = new AbortController()
   request = controller
   loading.value = true
+  emailEnabled.value = false
   error.value = ''
   try {
     const data = await apiFetch<Recipient[]>('/api/reports/recipients', { signal: controller.signal })
     if (!controller.signal.aborted) rows.value = data
+    const settings = await apiFetch<{ effectiveEnabled: boolean }>('/api/tenant/settings/report-email', { signal: controller.signal })
+    if (!controller.signal.aborted) emailEnabled.value = settings.effectiveEnabled
   } catch (exception) {
     if (!controller.signal.aborted) error.value = exception instanceof Error ? exception.message : 'Unable to load recipients.'
   } finally {
@@ -89,7 +93,7 @@ async function save() {
 }
 
 async function sendTest(row: Recipient) {
-  if (sending.value || saving.value || !row.isActive) return
+  if (sending.value || saving.value || !row.isActive || !emailEnabled.value) return
   if (!window.confirm('Send a test email without business data to ' + row.email + '?')) return
   const controller = new AbortController()
   testRequest = controller
@@ -122,6 +126,7 @@ onBeforeUnmount(() => {
   <section class="section-block">
     <h2 class="h5">Email recipients</h2>
     <p class="text-body-secondary">Maintain the approved distribution directory separately from CrateSync users. Test emails contain no business data.</p>
+    <p v-if="!emailEnabled && !loading" class="text-body-secondary">Test email is unavailable until report email delivery is enabled in Settings and on the server.</p>
     <div v-if="notice" class="alert alert-success" role="status">{{ notice }}</div>
     <div v-if="error" class="alert alert-danger" role="alert">{{ error }}</div>
     <form class="card card-body mb-3" @submit.prevent="save">
@@ -167,7 +172,7 @@ onBeforeUnmount(() => {
             <td>{{ row.isActive ? 'Active' : 'Inactive' }}</td>
             <td>{{ row.allowsFinancialReports ? 'Approved' : 'Not approved' }}</td>
             <td><button class="btn btn-sm btn-outline-primary" :disabled="saving || loading || sending" @click="edit(row)">Edit</button>
-              <button type="button" class="btn btn-sm btn-outline-secondary ms-2" :disabled="sending || saving || loading || !row.isActive" @click="sendTest(row)">Test email</button></td>
+              <button type="button" class="btn btn-sm btn-outline-secondary ms-2" :disabled="sending || saving || loading || !row.isActive || !emailEnabled" @click="sendTest(row)">Test email</button></td>
           </tr>
         </tbody>
       </table>
