@@ -77,12 +77,12 @@ The SQL key repository is outside the EF model. Execute scripts/azure/Initialize
 
 ## 5. Deploy manually through GitHub Actions
 
-Create GitHub environment azure-dev, restrict deployments to develop and use approval where available. Configure Entra workload identity federation with subject repo:ManikantaMundru/CrateSync.Platform:environment:azure-dev and audience api://AzureADTokenExchange; grant the deployment identity only the rights required to deploy to the two dev apps (e.g. Website Contributor scoped to each). No subscription Owner role needed for CI/CD. Do not grant access to production.
+Use repository-level Actions configuration; the deployment job does not reference a GitHub environment. Protect develop with branch rules and restrict repository write access. Configure Entra workload identity federation with subject repo:ManikantaMundru/CrateSync.Platform:ref:refs/heads/develop and audience api://AzureADTokenExchange; grant the deployment identity only the rights required to deploy to the two dev apps (e.g. Website Contributor scoped to each). No subscription Owner role needed for CI/CD. Do not grant access to production.
 
-Environment variables: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_API_APP, AZURE_IDENTITY_APP, VITE_API_BASE_URL, VITE_IDENTITY_AUTHORITY.
-Environment secret: AZURE_STATIC_WEB_APPS_API_TOKEN (from the Free Static Web App). SQL and certificate secrets remain in App Service, not GitHub.
+Repository Actions variables: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_API_APP, AZURE_IDENTITY_APP, VITE_API_BASE_URL, VITE_IDENTITY_AUTHORITY.
+Repository Actions secret: AZURE_STATIC_WEB_APPS_API_TOKEN (from the Free Static Web App). SQL and certificate secrets remain in App Service, not GitHub.
 
-The azure-dev workflow is manual dispatch only on develop. It builds both hosts and SPA then deploys IdentityServer, API and built dist. It neither provisions infrastructure nor runs database migrations. It uses npm install because no package-lock.json is checked in at the expected path; generate and review a lockfile later for reproducible npm ci. Verify workflow permissions and GitHub Actions allowance before running. Do not dispatch until the configuration and database steps are complete.
+Before running the updated workflow, add the branch-scoped federated credential to the existing deployment app registration. After successful validation, remove the obsolete environment-scoped credential if no other workflow uses it. Repository secrets are available to eligible repository workflows, not restricted to a deployment environment. The azure-dev workflow is manual dispatch only on develop. It builds both hosts and SPA then deploys IdentityServer, API and built dist. It neither provisions infrastructure nor runs database migrations. It uses npm install because no package-lock.json is checked in at the expected path; generate and review a lockfile later for reproducible npm ci. Verify workflow permissions and GitHub Actions allowance before running. Do not dispatch until the configuration and database steps are complete.
 
 For local/manual publish, dotnet publish each host in Release, zip the contents and use az webapp deploy --type zip with the approved dev app names. Build the SPA with npm install and npm run build after setting the two public VITE variables.
 
