@@ -33,6 +33,8 @@ Host controllers coordinate application slices; cross-module events/contracts re
 
 ## Critical workflows
 
+Inbound shipment creation sends header, line details and freight references as a single command and saves the aggregate in one EF transaction. Header-only draft creation and separate add-line/reference endpoints remain available for existing clients.
+
 Inbound receipt -> integration event -> inventory batch receipt; regulatory samples and damaged/missing quantities are distinct. Sales confirmation -> allocation/reservation -> dispatch -> fulfilment -> durable outbox -> commercial invoice issuance -> finance registration. Credits/refunds and landed costs feed reconciled profitability. Unknown costs remain unknown. See reports.md and existing transactional-outbox.md.
 
 Authentication: OIDC code/PKCE -> API bearer token -> /api/me -> explicit tenant session. SuperAdmin enters tenant separately. TenantOwner and Finance can access sensitive finance; TenantAdmin manages operations and operational reporting; warehouse users are scoped. Server-side checks are authoritative. Report worker establishes trusted tenant scope only from persisted schedule and active tenant, not request input.

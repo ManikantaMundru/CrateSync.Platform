@@ -12,6 +12,7 @@ using CrateSync.Platform.InboundLogistics.Application.Shipments.AddShipmentDocum
 using CrateSync.Platform.InboundLogistics.Application.Shipments.AddShipmentLine;
 using CrateSync.Platform.InboundLogistics.Application.Shipments.CancelShipment;
 using CrateSync.Platform.InboundLogistics.Application.Shipments.CreateShipment;
+using CrateSync.Platform.InboundLogistics.Application.Shipments.Common;
 using CrateSync.Platform.InboundLogistics.Application.Shipments.CreateWarehouseDelivery;
 using CrateSync.Platform.InboundLogistics.Application.Shipments.DispatchWarehouseDelivery;
 using CrateSync.Platform.InboundLogistics.Application.Shipments.ConfirmWarehouseDelivery;
@@ -45,11 +46,41 @@ public sealed class InboundShipmentController(ISender sender, ICurrentTenantAcce
             return Forbid();
         }
 
+        if (request.Lines?.Any(line => line is null) == true)
+            return Problem(statusCode: StatusCodes.Status400BadRequest,
+                detail: "Shipment lines cannot contain null entries.");
+
+        if (request.Lines?.Any(line => line.UnitCost.HasValue || line.Currency is not null) == true &&
+            !await accessService.HasPermissionAsync(TenantPermission.ManageCosts, cancellationToken))
+            return Forbid();
+
+        var lines = request.Lines?.Select(line => new ShipmentLineInput(
+            line.ProductId,
+            line.ProductVarietyId,
+            line.BatchCode,
+            line.ExpectedQuantity,
+            line.PackSizeKg,
+            line.UnitCost,
+            line.Currency,
+            line.FruitsPerPack)).ToArray();
+
+        var freight = request.Freight is { } details
+            ? new ShipmentFreightDetails(
+                details.ContainerNumber,
+                details.BillOfLadingNumber,
+                details.PortOfLoading,
+                details.PortOfDischarge,
+                details.VesselName,
+                details.VoyageNumber)
+            : null;
+
         var command = new CreateShipmentCommand(
             request.SupplierId,
             request.TrackingNumber,
             request.OriginCountry,
-            request.ExpectedArrivalAtUtc);
+            request.ExpectedArrivalAtUtc,
+            lines,
+            freight);
 
         var result = await sender.Send(command, cancellationToken);
 

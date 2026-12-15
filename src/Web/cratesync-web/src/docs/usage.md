@@ -22,7 +22,7 @@ Create products and varieties, suppliers, customers and warehouses before record
 
 ## 4. Inbound shipments
 
-Create a shipment with supplier, origin and container details. Add expected product/variety quantities. Record shipment progress and clearance events. Allocate deliveries to warehouses, capture transport details and receipt outcomes. Record samples separately from missing or damaged crates. Confirm actual accepted quantities before closing the shipment.
+Create a shipment with supplier, origin and container details. Add all expected product/variety quantities, packaging and optional purchase costs before saving. Enter the supplier batch code or use the lightning button to generate one if unavailable. Duplicate last line copies the batch code and the other values; select a different variety or change the batch code before saving if the same variety and batch would be duplicated. Creating a shipment saves the header, lines and freight details together: validation failures do not leave a partially saved shipment. Record shipment progress and clearance events. Allocate deliveries to warehouses, capture transport details and receipt outcomes. Record samples separately from missing or damaged crates. Confirm actual accepted quantities before closing the shipment.
 
 **Screenshot to add:** Shipment details, delivery allocation and receipt (shipment.png, receipt.png).
 

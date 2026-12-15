@@ -12,6 +12,8 @@ Record commit SHA, environment, test role, outcome and evidence. Use synthetic d
 | Catalog | Create product/variety, customer/supplier, warehouse | Available in operational forms |
 | Inbound | Create shipment, clearance, split deliveries, sample/damage/missing receipt | Stock reconciles to accepted batches |
 | Inbound regression | Create a shipment with two varieties of one product and one other product; all three use batch B1. Repeat the same variety and B1 | Three distinct lines save; duplicate variety/batch is rejected with a clear message (API 409); receive stock separately by line ID |
+| Inbound atomic create | Submit a multi-line shipment with freight; inspect Network. Submit a new shipment with an invalid later line (API test). Repeat as operations-only role including purchase cost | One create POST; all details saved together. Invalid later line leaves no header. Unauthorized cost input is rejected before saving |
+| Inbound batch entry | Duplicate a row; generate a batch code with the lightning button on desktop and mobile | All row values copied including batch code; generated code is editable and needs no network call; same-variety duplicate still rejected |
 | Inventory | Transfer, reserve/release, pricing, stock movement | Quantities and origin/batch history reconcile |
 | Sales | Confirm, allocate, dispatch, fulfil, insufficient stock/cancel | Correct reservation and invoice behavior |
 | Finance | Payment, credit, refund, supplier payable, landed cost | Reconciled balances, currency separation |
