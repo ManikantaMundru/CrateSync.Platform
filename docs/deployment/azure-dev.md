@@ -1,104 +1,99 @@
 # Azure dev deployment runbook
 
-Status: deployment plan, not executed. Existing Azure subscription, SQL databases, resource names, region, quotas and startup credit balance have not been inspected. Confirm targets before provisioning. Use synthetic data. This runbook does not authorize creation of paid resources.
+Development/testing only; use synthetic data. No Azure resources were provisioned by this PR. Existing inventory supplied by the operator: South Africa North, SQL resource group FruitvibeSQL, server cratesync, dev database cratesync-dev, production database cratesync-prod. Both databases are General Purpose serverless. Do not modify production. F1 regional availability and quotas remain to be confirmed.
 
-## Recommended topology
+## 1. Hosting and cost
 
-- One Azure App Service plan (Linux Basic B1 to start, verify availability/capacity and current price), two web apps on the same plan: API and IdentityServer, HTTPS only, .NET 10 runtime. Scale only if measured demand warrants it.
-- Azure Static Web Apps for the Vue dist build; use a Free plan for initial testing if appropriate, or an approved tier. Use SPA navigation fallback.
-- One existing Azure SQL database shared by both hosts, all module schemas. Keep the second database untouched for now. Do not split identity and operations: both hosts currently read the same database.
-- Shared Data Protection key ring in private Azure Blob Storage, encrypted with Key Vault key, both app managed identities authorized with minimum scope; durable IdentityServer signing keys. App Service defaults alone do not share keys between apps.
-- Application logs/monitoring with capped retention and no sensitive request data. Configure budget alerts and check credit expiry; credits are not a reason to overprovision.
+- One Linux F1 App Service plan, two .NET 10 apps (API and IdentityServer).
+- Azure Static Web Apps Free for the Vue SPA.
+- Existing cratesync-dev SQL database shared by both hosts.
+- App Service Environment variables for backend configuration and secrets.
+- No Blob Storage, Key Vault, separate App Configuration, Application Insights, Redis, new database or paid hosting fallback.
+- Duende development/testing use only; review licensing before real production traffic. Manual signing certificate avoids depending on automatic key management.
+- F1 has CPU/memory quotas and cold starts; no Always On. SQL compute/storage may incur charges. Outbox polling and token cleanup can prevent SQL auto-pause while hosts run. Keep outbox enabled for business correctness; stop both apps when not testing. Do not treat F1 as production hosting.
 
-## 1. Inventory (read-only)
+## 2. Provision free hosting
 
-Install Azure CLI and sign in interactively on your machine. Select the startup-credit subscription explicitly.
-
-```powershell
-az login
-az account list --query "[].{Name:name,Id:id,State:state}" -o table
-az account set --subscription '<approved-subscription-id>'
-az group list --query "[].{Name:name,Region:location}" -o table
-az sql server list --query "[].{Name:name,ResourceGroup:resourceGroup,Region:location,Fqdn:fullyQualifiedDomainName}" -o table
-az sql db list -g '<sql-resource-group>' -s '<sql-server-name>' --query "[].{Name:name,Status:status,Edition:sku.tier}" -o table
-az webapp list --query "[].{Name:name,Group:resourceGroup,Host:defaultHostName}" -o table
-az appservice plan list -o table
-az staticwebapp list -o table
-az webapp list-runtimes --os linux
-```
-
-Confirm selected database, resource group, region, app names, existing resources and cost. Never paste passwords or connection strings in chat or commit them. Confirm Azure SQL connectivity from deployment runner and both web apps, use restricted firewall/private connectivity; do not broadly open SQL to the Internet.
-
-## 2. Provision only approved resources
-
-Use portal or Azure CLI after confirming budget and names. Example commands (replace placeholders; no resources have been created):
+From repository root, in PowerShell with authenticated Azure CLI:
 
 ```powershell
-$rg = '<existing-approved-resource-group>'
-$region = '<approved-region>'
-$plan = '<dev-plan-name>'
-$api = '<globally-unique-api-app-name>'
-$id = '<globally-unique-identity-app-name>'
-az appservice plan create -g $rg -n $plan -l $region --is-linux --sku B1
-az webapp create -g $rg -p $plan -n $api --runtime 'DOTNETCORE:10.0'
-az webapp create -g $rg -p $plan -n $id --runtime 'DOTNETCORE:10.0'
-az webapp update -g $rg -n $api --https-only true
-az webapp update -g $rg -n $id --https-only true
-az webapp config set -g $rg -n $api --always-on true
-az webapp config set -g $rg -n $id --always-on true
+az account show -o table
+az appservice list-locations --sku F1 --linux-workers-enabled -o table
+.\scripts\azure\Provision-Dev.ps1 -SubscriptionId '<approved-subscription-id>' -WhatIf
+.\scripts\azure\Provision-Dev.ps1 -SubscriptionId '<approved-subscription-id>'
 ```
 
-Verify runtime string using list-runtimes first; reuse existing compatible resources rather than creating duplicates. Create Static Web App via portal, choose GitHub repository and develop branch with app location src/Web/cratesync-web, output location dist, no managed API location. Review generated workflow before allowing deployments; set VITE variables at build time. The repository includes SPA fallback config. Use actual default host names returned by Azure (do not assume host suffix).
+The script checks selected subscription, regional F1 availability and existing plan SKU, creates only the free backend plan and two HTTPS-only apps. Override names if unavailable. No automatic paid fallback. Verify actual hostnames in Azure. Create the Static Web App separately in the portal on the Free tier; select manual/other deployment to avoid a duplicate GitHub workflow. Record its actual HTTPS origin.
 
-## 3. Required deployment configuration
+```powershell
+.\scripts\azure\Configure-Dev.ps1 -SubscriptionId '<approved-subscription-id>' -WebOrigin 'https://<actual-static-web-app-hostname>'
+```
 
-| Component | Setting | Value |
+This configures non-secret settings only. Azure portal: each App Service > Settings > Environment variables. App settings override JSON defaults using double underscores. Changes restart the app. Restrict access to configuration through Azure RBAC. Never paste secret values in chat, commit them, or print them in CLI output.
+
+## 3. Application settings
+
+| Host | Setting | Value |
 | --- | --- | --- |
-| Both hosts | ASPNETCORE_ENVIRONMENT | Staging |
-| Both hosts | ConnectionStrings__CrateSync | Same approved Azure SQL connection, securely injected |
-| API | Identity__Authority | Actual public HTTPS IdentityServer origin |
+| Both | ASPNETCORE_ENVIRONMENT | Staging |
+| Both | ASPNETCORE_FORWARDEDHEADERS_ENABLED | true on Azure App Service only |
+| Both | AllowedHosts | Actual respective App Service hostname |
+| Both | ConnectionStrings__CrateSync | Approved dev SQL connection string |
+| Both | DataProtection__UseSqlKeyRing | true |
+| Both | DataProtection__Certificate__PfxBase64 | Same password-protected RSA PFX, base64 encoded |
+| Both | DataProtection__Certificate__Password | Same PFX password |
+| API | Identity__Authority | Actual identity HTTPS origin |
 | API | Identity__Audience | cratesync.api |
-| API | Web__BaseUrl | Actual public HTTPS SPA origin |
-| IdentityServer | Clients__CrateSyncWeb__BaseUrl | Same SPA origin |
-| SPA build | VITE_API_BASE_URL | Actual public HTTPS API origin |
-| SPA build | VITE_IDENTITY_AUTHORITY | Actual public HTTPS IdentityServer origin |
+| API | Web__BaseUrl | Actual SPA HTTPS origin |
 | API | Reports__Email__Enabled | false |
 | API | Reports__Scheduling__Enabled | false |
 | API | Swagger__Enabled | false |
-| IdentityServer | BootstrapSuperAdmin__Enabled | false except controlled initial bootstrap |
+| Identity | Clients__CrateSyncWeb__BaseUrl | Actual SPA HTTPS origin |
+| Identity | IdentityServer__UseConfiguredSigningCertificate | true |
+| Identity | IdentityServer__SigningCertificate__PfxBase64 | Separate RSA signing PFX, base64 encoded |
+| Identity | IdentityServer__SigningCertificate__Password | Signing PFX password |
+| Identity | BootstrapSuperAdmin__Enabled | false except one-time bootstrap |
+| SPA build | VITE_API_BASE_URL | Actual API HTTPS origin |
+| SPA build | VITE_IDENTITY_AUTHORITY | Actual identity HTTPS origin |
 
-Use Azure App Service settings/Key Vault references, managed identity where supported, no plaintext secrets in source. SQL connection requires encryption and normal certificate validation. Check QuestPDF and Duende license eligibility and configuration. Confirm exact OIDC callback, silent callback, logout and CORS origins. Validate forwarded headers/trusted proxy behavior and discovery issuer behind App Service.
+Use exact origins without trailing slash. The forwarded headers environment flag is intended for Azure's reverse proxy; do not use on a directly exposed Kestrel host. Verify discovery issuer, HTTPS scheme and forwarded headers behavior after deployment. No secrets in VITE variables: frontend values are public.
 
-**Deployment blocker:** current repository only sets shared Data Protection application name, not a shared key storage provider. Before publishing for real user activation, implement Blob Storage + Key Vault shared key ring using managed identities or another approved durable provider; configure signing key persistence and verify restart. This is a separate deployment-hardening change, not a business feature. Do not disable TLS or use development signing credentials on Azure.
+## 4. Certificates and database preparation
 
-## 4. Migrations
+Create two separate RSA certificates for dev (one shared Data Protection encryption certificate, one IdentityServer signing certificate). No purchased TLS certificate is required. On a secure Windows machine, use PowerShell New-SelfSignedCertificate with RSA 3072, SHA256, exportable key, appropriate KeyEncipherment or DigitalSignature key usage, and a short development validity period. Export each with Export-PfxCertificate using separate strong passwords from Read-Host -AsSecureString. Convert each PFX to base64 using [Convert]::ToBase64String([IO.File]::ReadAllBytes(path)); transfer securely into the corresponding App Service settings without logging the value. Keep encrypted backups outside the repository. Base64 is encoding, not encryption.
 
-Review backups/restore point and existing schema before applying. Use dedicated migration principal with required DDL rights and a single migration runner from an authorized machine. Set ConnectionStrings__CrateSync to the approved shared Azure SQL database securely in the shell. Stop affected hosts for incompatible changes, keep SMTP/scheduling disabled, then:
+Both apps must use the same Data Protection certificate and SQL key ring; only IdentityServer gets the signing certificate. Do not replace the encryption certificate or delete old keys casually: existing activation tokens and cookies may become unreadable. Manual signing rotation requires a planned overlap/validation-key strategy; not automated in this PR. Check certificate expiry before deployment. Local Development defaults remain unchanged.
+
+Confirm restricted SQL firewall access from both apps and migration runner. The existing AllowAllWindowsAzureIps rule is broad; review dependencies before changing the server-wide rule. Use dedicated dev runtime principals with minimum permissions, encrypted connections and normal certificate validation. Do not use the server administrator for app runtime.
+
+Before either host starts, run EF migrations from a trusted machine against cratesync-dev only, using a migration principal. Supply connection string securely via environment variable, never source control:
 
 ```powershell
 pwsh -NoProfile -File ./scripts/Update-Database.ps1 -Environment Staging -Check
 pwsh -NoProfile -File ./scripts/Update-Database.ps1 -Environment Staging
 ```
 
-Do not run against both databases automatically. No concurrent migration jobs. Check all contexts and preserve migration history. Separate the runtime principal from DDL permissions if feasible.
+The SQL key repository is outside the EF model. Execute scripts/azure/Initialize-DataProtection.sql explicitly against cratesync-dev (it refuses other databases). Grant SELECT and INSERT on identity.DataProtectionKeys to both runtime principals. Do not grant deletion or clear existing keys. Verify migrations and key table exist before application deployment. Do not run concurrent migrations or destructive integration tests against shared Azure dev.
 
-## 5. Build and deploy
+## 5. Deploy manually through GitHub Actions
 
-Only after configuration blockers resolved and target approved:
+Create GitHub environment azure-dev, restrict deployments to develop and use approval where available. Configure Entra workload identity federation with subject repo:ManikantaMundru/CrateSync.Platform:environment:azure-dev and audience api://AzureADTokenExchange; grant the deployment identity only the rights required to deploy to the two dev apps (e.g. Website Contributor scoped to each). No subscription Owner role needed for CI/CD. Do not grant access to production.
 
-```powershell
-dotnet publish src/Host/CrateSync.Platform.Api -c Release -o ./artifacts/api
-dotnet publish src/Host/CrateSync.Platform.IdentityServer -c Release -o ./artifacts/identity
-Compress-Archive -Path ./artifacts/api/* -DestinationPath ./artifacts/api.zip -Force
-Compress-Archive -Path ./artifacts/identity/* -DestinationPath ./artifacts/identity.zip -Force
-az webapp deploy -g $rg -n $id --src-path ./artifacts/identity.zip --type zip
-az webapp deploy -g $rg -n $api --src-path ./artifacts/api.zip --type zip
-```
+Environment variables: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_API_APP, AZURE_IDENTITY_APP, VITE_API_BASE_URL, VITE_IDENTITY_AUTHORITY.
+Environment secret: AZURE_STATIC_WEB_APPS_API_TOKEN (from the Free Static Web App). SQL and certificate secrets remain in App Service, not GitHub.
 
-Build SPA with actual VITE_API_BASE_URL/VITE_IDENTITY_AUTHORITY, npm install and npm run build; deploy dist through reviewed Static Web Apps workflow. Set deployment secrets in GitHub Actions, not YAML values. Bootstrap first SuperAdmin via secure temporary settings, remove password/disable bootstrap immediately after success. Verify both readiness endpoints and OIDC discovery, then follow dev-acceptance.md. Do not enable live reports until approved test recipients are configured.
+The azure-dev workflow is manual dispatch only on develop. It builds both hosts and SPA then deploys IdentityServer, API and built dist. It neither provisions infrastructure nor runs database migrations. It uses npm install because no package-lock.json is checked in at the expected path; generate and review a lockfile later for reproducible npm ci. Verify workflow permissions and GitHub Actions allowance before running. Do not dispatch until the configuration and database steps are complete.
 
-## 6. Operations and rollback
+For local/manual publish, dotnet publish each host in Release, zip the contents and use az webapp deploy --type zip with the approved dev app names. Build the SPA with npm install and npm run build after setting the two public VITE variables.
 
-Record commit SHA, app URLs, database name, schema migration list and deployment result. Keep prior publish artifacts. Roll back application only if schema remains compatible; do not blindly reverse EF migrations. Disable scheduling/email during incident investigation. Set Azure budget alerts at appropriate thresholds and review actual usage/credit balance; alerts do not hard-cap spend.
+## 6. Acceptance and rollback
 
-References: [App Service .NET](https://learn.microsoft.com/en-us/azure/app-service/quickstart-dotnetcore), [Azure SQL and App Service](https://learn.microsoft.com/en-us/azure/app-service/tutorial-dotnetcore-sqldb-app), [shared Data Protection](https://learn.microsoft.com/en-us/aspnet/core/security/data-protection/configuration/overview), [Static Web Apps routing](https://learn.microsoft.com/en-us/azure/static-web-apps/configuration).
+- Check /health, /health/ready and IdentityServer /.well-known/openid-configuration. Readiness tests SQL connectivity only; paused SQL may take longer than its five-second timeout, so retry after warm-up.
+- Verify HTTPS and exact discovery issuer, PKCE callbacks, CORS, tenant roles and activation tokens across both apps. Restart each app and confirm signing key ID remains stable and pre-restart activation tokens still validate.
+- Bootstrap the first SuperAdmin using temporary App Service settings, then disable bootstrap and remove its password. Leave SMTP and scheduling disabled.
+- Follow ../testing/dev-acceptance.md. Use built-in App Service log stream without sensitive payloads. Check credit balance and SQL compute usage.
+- Keep deployment artifacts and previous commit SHA. Roll back only if schema remains compatible; preserve key material and migration history.
+
+Builds, workflow, SQL initialization and deployed restart behavior must be verified before declaring readiness. No Azure deployment has been performed.
+
+References: [ASP.NET Core Data Protection](https://learn.microsoft.com/en-us/aspnet/core/security/data-protection/configuration/overview), [forwarded headers](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer), [Duende signing keys](https://docs.duendesoftware.com/identityserver/fundamentals/key-management/), [App Service configuration](https://learn.microsoft.com/en-us/azure/app-service/configure-common).
