@@ -1,5 +1,7 @@
 using CrateSync.Platform.Identity.Infrastructure.Identity;
 using CrateSync.Platform.Identity.Infrastructure.Persistence;
+using CrateSync.Platform.Identity.Infrastructure.Security;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -104,16 +106,29 @@ public static class DependencyInjection
         IServiceCollection services,
         IConfiguration configuration)
     {
-        services
-            .AddDataProtection()
-            .SetApplicationName(
-                "CrateSync.Platform.Identity");
-
         var connectionString =
             configuration.GetConnectionString(
                 "CrateSync")
             ?? throw new InvalidOperationException(
                 "Connection string 'CrateSync' was not found.");
+
+        var dataProtection = services
+            .AddDataProtection()
+            .SetApplicationName("CrateSync.Platform.Identity");
+
+        if (configuration.GetValue<bool>("DataProtection:UseSqlKeyRing"))
+        {
+            var certificate = DeploymentCertificate.Load(
+                configuration,
+                "DataProtection:Certificate");
+
+            dataProtection.ProtectKeysWithCertificate(certificate);
+            dataProtection.UnprotectKeysWithAnyCertificate(certificate);
+
+            services.Configure<KeyManagementOptions>(options =>
+                options.XmlRepository =
+                    new SqlDataProtectionKeyRepository(connectionString));
+        }
 
         services.AddDbContext<CrateSyncIdentityDbContext>(
             options =>
