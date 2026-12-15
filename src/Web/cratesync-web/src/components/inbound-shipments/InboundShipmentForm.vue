@@ -59,7 +59,6 @@ const emit = defineEmits<{
 }>()
 
 const saving = ref(false)
-const savedShipmentId = ref<string | null>(null)
 const submitted = ref(false)
 const error = ref<string | null>(null)
 const freightExpanded = ref(true)
@@ -138,9 +137,24 @@ function duplicateLastLine() {
 
   lines.value.push({
     ...source,
-    batchCode: '',
     varieties: [...source.varieties],
   })
+}
+
+function generateBatchCode(line: DraftLine) {
+  let code: string
+
+  do {
+    const suffix = crypto.randomUUID()
+      .replaceAll('-', '')
+      .slice(0, 12)
+      .toUpperCase()
+    code = `BATCH-${suffix}`
+  } while (lines.value.some(item =>
+    item.batchCode.trim().toUpperCase() === code,
+  ))
+
+  line.batchCode = code
 }
 
 function generateShipmentReference() {
@@ -228,7 +242,7 @@ async function productChanged(
 }
 
 async function createShipment() {
-  if (saving.value || savedShipmentId.value) return
+  if (saving.value) return
 
   submitted.value = true
 
@@ -263,7 +277,7 @@ async function createShipment() {
   for (const [index, line] of lines.value.entries()) {
     const key = JSON.stringify([line.productVarietyId, line.batchCode.trim().toUpperCase()])
     if (batchKeys.has(key)) {
-      error.value = `Line ${index + 1}: this batch code is already used for the same variety.`
+      error.value = `Line ${index + 1}: this batch code is already used for the same variety. Choose a different variety or enter/generate a different batch code.`
       return
     }
     batchKeys.add(key)
@@ -291,89 +305,33 @@ async function createShipment() {
           new Date(
             `${form.expectedArrivalDate}T12:00:00Z`,
           ).toISOString(),
+        lines: lines.value.map(line => ({
+          productId: line.productId,
+          productVarietyId: line.productVarietyId,
+          batchCode: line.batchCode.trim(),
+          expectedQuantity: Number(line.expectedQuantity),
+          packSizeKg: line.packType === 'Weight' ? Number(line.packValue) : null,
+          fruitsPerPack: line.packType === 'Count' ? Number(line.packValue) : null,
+          ...(props.canEnterCosts && line.unitCost !== ''
+            ? { unitCost: Number(line.unitCost), currency: shipmentCurrency.value }
+            : {}),
+        })),
+        freight: {
+          containerNumber: form.containerNumber.trim() || null,
+          billOfLadingNumber: form.billOfLadingNumber.trim() || null,
+          portOfLoading: form.portOfLoading.trim() || null,
+          portOfDischarge: form.portOfDischarge.trim() || null,
+          vesselName: form.vesselName.trim() || null,
+          voyageNumber: form.voyageNumber.trim() || null,
+        },
       }),
     })
 
-    savedShipmentId.value = created.id
-
-    for (const line of lines.value) {
-      await apiFetch(
-        `/api/InboundShipment/${created.id}/lines`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type':
-              'application/json',
-          },
-          body: JSON.stringify({
-            productId: line.productId,
-            productVarietyId:
-              line.productVarietyId,
-            batchCode:
-              line.batchCode.trim(),
-            expectedQuantity:
-              Number(line.expectedQuantity),
-            packSizeKg: line.packType === 'Weight' ? Number(line.packValue) : null,
-            fruitsPerPack: line.packType === 'Count' ? Number(line.packValue) : null,
-            ...(props.canEnterCosts && line.unitCost !== '' ? { unitCost: Number(line.unitCost), currency: shipmentCurrency.value } : {}),
-          }),
-        },
-      )
-    }
-
-    if (
-      form.containerNumber.trim() ||
-      form.billOfLadingNumber.trim() ||
-      form.portOfLoading.trim() ||
-      form.portOfDischarge.trim() ||
-      form.vesselName.trim() ||
-      form.voyageNumber.trim()
-    ) {
-      await apiFetch(
-        `/api/InboundShipment/${created.id}/references`,
-        {
-          method: 'PUT',
-          headers: {
-            'Content-Type':
-              'application/json',
-          },
-          body: JSON.stringify({
-            containerNumber:
-              form.containerNumber.trim() ||
-              null,
-            billOfLadingNumber:
-              form.billOfLadingNumber.trim() ||
-              null,
-            portOfLoading:
-              form.portOfLoading.trim() ||
-              null,
-            portOfDischarge:
-              form.portOfDischarge.trim() ||
-              null,
-            vesselName:
-              form.vesselName.trim() ||
-              null,
-            voyageNumber:
-              form.voyageNumber.trim() ||
-              null,
-            customsBrokerName: null,
-            billOfEntryNumber: null,
-            billOfEntryDate: null,
-            outOfChargeAtUtc: null,
-          }),
-        },
-      )
-    }
-
     emit('created', created.id)
   } catch (exception) {
-    const message = exception instanceof Error
+    error.value = exception instanceof Error
       ? exception.message
       : 'Unable to create inbound shipment.'
-
-    error.value = savedShipmentId.value
-      ? `Shipment ${form.trackingNumber} was saved as a draft but could not be completed. Return to the shipment list, inspect and cancel the incomplete draft if necessary before creating a new one. ${message}`
-      : message
   } finally {
     saving.value = false
   }
@@ -673,18 +631,26 @@ async function createShipment() {
               </option>
             </select>
 
-            <input
-              v-model="line.batchCode"
-              class="form-control"
-              :class="{
-                'is-invalid':
-                  lineFieldInvalid(
-                    line,
-                    'batchCode',
-                  ),
-              }"
-              placeholder="BATCH-01"
-            >
+            <div class="input-group shipment-batch-input">
+              <input
+                v-model="line.batchCode"
+                class="form-control"
+                :class="{ 'is-invalid': lineFieldInvalid(line, 'batchCode') }"
+                placeholder="BATCH-01"
+                maxlength="100"
+                :aria-label="`Batch code, line ${index + 1}`"
+              >
+              <button
+                type="button"
+                class="btn btn-outline-secondary shipment-batch-generate"
+                :disabled="saving"
+                :aria-label="`Generate batch code for line ${index + 1}`"
+                title="Auto-generate batch code"
+                @click="generateBatchCode(line)"
+              >
+                <span aria-hidden="true">⚡</span>
+              </button>
+            </div>
 
             <input
               v-model.number="line.expectedQuantity"
@@ -788,18 +754,24 @@ async function createShipment() {
               </label>
 
               <label class="form-field shipment-line-mobile-wide">
-                <span>Batch code</span>
+                <span class="shipment-reference-label">
+                  <span>Batch code</span>
+                  <button
+                    type="button"
+                    class="shipment-auto-reference"
+                    :disabled="saving"
+                    @click.prevent="generateBatchCode(line)"
+                  >
+                    <span aria-hidden="true">⚡</span>
+                    Auto-generate
+                  </button>
+                </span>
                 <input
                   v-model="line.batchCode"
                   class="form-control"
-                  :class="{
-                    'is-invalid':
-                      lineFieldInvalid(
-                        line,
-                        'batchCode',
-                      ),
-                  }"
+                  :class="{ 'is-invalid': lineFieldInvalid(line, 'batchCode') }"
                   placeholder="BATCH-01"
+                  maxlength="100"
                 >
               </label>
 
@@ -867,7 +839,7 @@ async function createShipment() {
           </div>
 
           <small>
-            Add as many product / variety lines as required for this consignment.
+            Add all products and varieties in this consignment. Use ⚡ if no supplier batch code is available.
           </small>
         </div>
       </section>
@@ -908,7 +880,7 @@ async function createShipment() {
 
         <CButton
           color="primary"
-          :disabled="saving || !!savedShipmentId"
+          :disabled="saving"
           @click="createShipment"
         >
           <CSpinner
@@ -929,6 +901,17 @@ async function createShipment() {
 </template>
 
 <style scoped>
+.shipment-batch-input {
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+.shipment-batch-input .form-control {
+  min-width: 0;
+}
+.shipment-batch-generate {
+  padding-inline: .4rem;
+}
+
 .operational-line-table { grid-template-columns: minmax(110px, 1.3fr) minmax(110px, 1.3fr) minmax(100px, 1fr) minmax(80px, .7fr) minmax(110px, 1fr) minmax(80px, .7fr) 40px; }
 .operational-line-table.costing { grid-template-columns: minmax(110px, 1.3fr) minmax(110px, 1.3fr) minmax(100px, 1fr) minmax(80px, .7fr) minmax(110px, 1fr) minmax(80px, .7fr) minmax(100px, .9fr) minmax(110px, 1fr) 40px; min-width: 930px; }
 </style>

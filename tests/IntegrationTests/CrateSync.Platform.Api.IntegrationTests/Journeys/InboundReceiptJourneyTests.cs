@@ -1,8 +1,14 @@
+using CrateSync.Platform.Api.Authorization;
 using CrateSync.Platform.Api.IntegrationTests.Infrastructure;
 using CrateSync.Platform.Api.Requests.InboundShipments;
 using CrateSync.Platform.Api.Responses.InboundShipments;
 using CrateSync.Platform.InboundLogistics.Application.Shipments.GetShipment;
 using CrateSync.Platform.InboundLogistics.Domain.Shipments;
+using CrateSync.Platform.InboundLogistics.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shouldly;
 using System.Net;
 using System.Net.Http.Json;
@@ -215,6 +221,96 @@ public sealed class InboundReceiptJourneyTests(
         var shipment = await client.GetFromJsonAsync<ShipmentResponse>($"/api/InboundShipment/{shipmentId}");
         shipment.ShouldNotBeNull();
         shipment.Lines.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task InboundShipment_ShouldCreateHeaderLinesAndFreightInOneRequest()
+    {
+        await factory.ResetAsync();
+        using var client = factory.CreateClient();
+        var (appleId, appleVarietyId) = await JourneyTestData.CreateProductAsync(factory);
+        var (orangeId, orangeVarietyId) = await JourneyTestData.CreateProductAsync(factory);
+
+        var request = new CreateInboundShipmentRequest(
+            Guid.NewGuid(), $"TRACK-{Guid.NewGuid():N}", "ZA", DateTimeOffset.UtcNow.AddDays(5),
+            [
+                new(appleId, appleVarietyId, "B1", 1000, null, 2500m, "INR", 100),
+                new(appleId, appleVarietyId, "B2", 500, 18m),
+                new(orangeId, orangeVarietyId, "B1", 1300, null, 1500m, "INR", 150)
+            ],
+            new CreateShipmentFreightRequest(ContainerNumber: "TEST-001", VesselName: "Test vessel"));
+
+        var created = await client.PostAsJsonAsync("/api/InboundShipment", request);
+        created.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var shipmentId = (await created.Content.ReadFromJsonAsync<CreateInboundShipmentResponse>())!.Id;
+
+        var shipment = await client.GetFromJsonAsync<ShipmentResponse>($"/api/InboundShipment/{shipmentId}");
+        shipment.ShouldNotBeNull();
+        shipment.Lines.Count.ShouldBe(3);
+        shipment.Lines.Select(line => line.Id).Distinct().Count().ShouldBe(3);
+        shipment.ContainerNumber.ShouldBe("TEST-001");
+        shipment.VesselName.ShouldBe("Test vessel");
+        shipment.Lines.Single(line => line.BatchCode == "B2").PackSizeKg.ShouldBe(18m);
+        var appleLine = shipment.Lines.Single(line => line.ProductVarietyId == appleVarietyId && line.BatchCode == "B1");
+        appleLine.FruitsPerPack.ShouldBe(100);
+        appleLine.UnitCost.ShouldBe(2500m);
+        appleLine.Currency.ShouldBe("INR");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InboundShipment_ShouldNotSavePartialDraftWhenLaterLineFails(bool duplicate)
+    {
+        await factory.ResetAsync();
+        using var client = factory.CreateClient();
+        var (productId, varietyId) = await JourneyTestData.CreateProductAsync(factory);
+        var first = new AddShipmentLineRequest(productId, varietyId, "B1", 100, 18m);
+        var second = duplicate
+            ? first with { BatchCode = " b1 " }
+            : first with { BatchCode = "B2", ExpectedQuantity = 0 };
+        var reference = $"TRACK-{Guid.NewGuid():N}";
+
+        var response = await client.PostAsJsonAsync("/api/InboundShipment",
+            new CreateInboundShipmentRequest(Guid.NewGuid(), reference, "ZA",
+                DateTimeOffset.UtcNow.AddDays(5), [first, second]));
+
+        response.StatusCode.ShouldBe(duplicate ? HttpStatusCode.Conflict : HttpStatusCode.BadRequest);
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<InboundLogisticsDbContext>();
+        (await db.InboundShipments.AnyAsync(shipment =>
+            shipment.TenantId == factory.TenantId &&
+            shipment.TrackingNumber == new TrackingNumber(reference))).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task InboundShipment_ShouldRejectCostsWithoutPermissionBeforeSaving()
+    {
+        await factory.ResetAsync();
+        using var restrictedFactory = factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<ICurrentTenantAccessService>();
+                services.AddSingleton<ICurrentTenantAccessService>(
+                    new TestCurrentTenantAccessService { AllowCosts = false });
+            });
+        });
+        using var client = restrictedFactory.CreateClient();
+
+        var (productId, varietyId) = await JourneyTestData.CreateProductAsync(factory);
+        var line = new AddShipmentLineRequest(productId, varietyId, "B1", 100, 18m, 250m, "INR");
+        var command = new CreateInboundShipmentRequest(Guid.NewGuid(),
+            $"TRACK-{Guid.NewGuid():N}", "ZA", DateTimeOffset.UtcNow.AddDays(5), [line]);
+
+        (await client.PostAsJsonAsync("/api/InboundShipment", command))
+            .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        // The same reference must still be available for a permitted no-cost draft.
+        (await client.PostAsJsonAsync("/api/InboundShipment",
+            command with { Lines = [line with { UnitCost = null, Currency = null }] }))
+            .StatusCode.ShouldBe(HttpStatusCode.Created);
     }
 
     private static async Task<Guid> CreateDeliveryAsync(

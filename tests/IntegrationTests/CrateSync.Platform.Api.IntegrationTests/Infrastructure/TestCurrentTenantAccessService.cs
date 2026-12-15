@@ -6,9 +6,12 @@ namespace CrateSync.Platform.Api.IntegrationTests.Infrastructure;
 internal sealed class TestCurrentTenantAccessService
     : ICurrentTenantAccessService
 {
+    public bool AllowCosts { get; init; } = true;
+
     public Task<bool> HasPermissionAsync(
         TenantPermission permission,
-        CancellationToken cancellationToken = default) => Task.FromResult(true);
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(permission != TenantPermission.ManageCosts || AllowCosts);
 
     public Task<bool> HasTenantAccessAsync(
         CancellationToken cancellationToken = default) =>
