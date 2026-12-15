@@ -12,10 +12,12 @@ param(
 $ErrorActionPreference = 'Stop'
 
 function Invoke-Azure {
-    param([Parameter(ValueFromRemainingArguments)][string[]]$Arguments)
-    & az @Arguments
+    # Keep this a simple function: advanced parameter binding intercepts
+    # native Azure CLI flags such as -o, -g and -n in Windows PowerShell.
+    $cliArguments = $args
+    & az @cliArguments
     if ($LASTEXITCODE -ne 0) {
-        throw "Azure CLI failed: $($Arguments[0..1] -join ' ')"
+        throw "Azure CLI failed: $($cliArguments[0..1] -join ' ')"
     }
 }
 
