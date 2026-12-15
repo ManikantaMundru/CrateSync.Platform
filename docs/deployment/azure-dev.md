@@ -55,6 +55,9 @@ This configures non-secret settings only. Azure portal: each App Service > Setti
 | Identity | BootstrapSuperAdmin__Enabled | false except one-time bootstrap |
 | SPA build | VITE_API_BASE_URL | Actual API HTTPS origin |
 | SPA build | VITE_IDENTITY_AUTHORITY | Actual identity HTTPS origin |
+| SPA build | VITE_IDLE_TIMEOUT_MINUTES | 2 (default; positive minutes, max 1440) |
+
+The SPA signs out after the configured period without browser interaction; the timer survives reloads in the same tab, and background requests do not reset it. Expired tokens that cannot be renewed and API 401 responses for the current token also trigger sign-out and interactive login. HTTP 403 remains a permission error. The inactivity timeout is a client-side policy, not server-side revocation of already-issued access tokens (currently valid for 15 minutes). Unsaved forms are not retained on sign-out. Changing the VITE timeout requires rebuilding the SPA.
 
 Use exact origins without trailing slash. The forwarded headers environment flag is intended for Azure's reverse proxy; do not use on a directly exposed Kestrel host. Verify discovery issuer, HTTPS scheme and forwarded headers behavior after deployment. No secrets in VITE variables: frontend values are public.
 

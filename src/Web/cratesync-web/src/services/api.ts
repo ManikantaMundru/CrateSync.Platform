@@ -6,19 +6,26 @@ export async function apiResponse(
   init?: RequestInit,
   allowNotFound = false,
 ): Promise<Response> {
+  const version = authService.sessionVersion
   const user =
     await authService.getValidUser()
 
-  if (!user || user.expired) {
+  if (!user || user.expired || version !== authService.sessionVersion) {
     throw new Error(
       'No valid access token is available.',
     )
   }
 
-  return sendAuthenticated(path, user.access_token, init, allowNotFound)
+  return sendAuthenticated(path, user.access_token, version, init, allowNotFound)
 }
 
-async function sendAuthenticated(path: string, token: string, init?: RequestInit, allowNotFound = false): Promise<Response> {
+async function sendAuthenticated(
+  path: string,
+  token: string,
+  version: number,
+  init?: RequestInit,
+  allowNotFound = false,
+): Promise<Response> {
   const response = await fetch(
     `${appConfig.apiBaseUrl}${path}`,
     {
@@ -31,6 +38,11 @@ async function sendAuthenticated(path: string, token: string, init?: RequestInit
       },
     },
   )
+
+  if (response.status === 401) {
+    await authService.handleUnauthorized(version, token)
+    throw new Error('Your session has expired. Please sign in again.')
+  }
 
   if (!response.ok && !(allowNotFound && response.status === 404)) {
     const problem =
@@ -69,7 +81,7 @@ export async function apiReference<T>(path: string): Promise<T> {
   const existing = referenceRequests.get(key)
   if (existing) return existing as Promise<T>
 
-  const request = sendAuthenticated(path, user.access_token)
+  const request = sendAuthenticated(path, user.access_token, version)
     .then(response => response.json() as Promise<T>)
     .then(result => {
     if (version !== authService.sessionVersion)

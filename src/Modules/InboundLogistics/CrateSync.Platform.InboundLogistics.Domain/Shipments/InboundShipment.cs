@@ -377,6 +377,9 @@ public sealed class InboundShipment : AggregateRoot<InboundShipmentId>
         return document.Id;
     }
 
+    public bool HasBatchForVariety(Guid productVarietyId, BatchCode batchCode) =>
+        _lines.Any(x => x.ProductVarietyId == productVarietyId && x.BatchCode == batchCode);
+
     public ShipmentLineId AddLine(
         Guid productId,
         Guid productVarietyId,
@@ -388,8 +391,8 @@ public sealed class InboundShipment : AggregateRoot<InboundShipmentId>
     {
         EnsureDraft();
 
-        if (_lines.Any(x => x.BatchCode == batchCode))
-            throw new InvalidOperationException($"Batch code '{batchCode}' already exists on this shipment.");
+        if (HasBatchForVariety(productVarietyId, batchCode))
+            throw new InvalidOperationException($"Batch code '{batchCode}' already exists for this product variety on the shipment.");
 
         var line = new ShipmentLine(
             ShipmentLineId.New(),

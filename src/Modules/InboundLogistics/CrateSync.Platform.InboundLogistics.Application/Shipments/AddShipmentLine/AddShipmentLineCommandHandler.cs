@@ -32,10 +32,22 @@ internal sealed class AddShipmentLineCommandHandler(
         if (shipment is null)
             return Result<Guid>.Failure(ShipmentErrors.NotFound(request.ShipmentId));
 
+        if (shipment.Status != ShipmentStatus.Draft)
+            return Result<Guid>.Failure(ShipmentErrors.Conflict(
+                "InboundLogistics.Shipment.NotDraft",
+                "Shipment lines can only be changed while the shipment is in Draft status."));
+
+        var batchCode = new BatchCode(request.BatchCode);
+
+        if (shipment.HasBatchForVariety(request.ProductVarietyId, batchCode))
+            return Result<Guid>.Failure(ShipmentErrors.Conflict(
+                "InboundLogistics.Shipment.DuplicateBatchForVariety",
+                $"Batch code '{batchCode}' already exists for this product variety on the shipment."));
+
         var lineId = shipment.AddLine(
             request.ProductId,
             request.ProductVarietyId,
-            new BatchCode(request.BatchCode),
+            batchCode,
             new CrateQuantity(request.ExpectedQuantity),
             request.FruitsPerPack is int count ? PackSize.ByCount(count) : new PackSize(request.PackSizeKg!.Value),
             request.UnitCost.HasValue && request.Currency is not null

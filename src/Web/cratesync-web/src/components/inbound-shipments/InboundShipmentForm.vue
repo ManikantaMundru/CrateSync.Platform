@@ -59,6 +59,7 @@ const emit = defineEmits<{
 }>()
 
 const saving = ref(false)
+const savedShipmentId = ref<string | null>(null)
 const submitted = ref(false)
 const error = ref<string | null>(null)
 const freightExpanded = ref(true)
@@ -227,6 +228,8 @@ async function productChanged(
 }
 
 async function createShipment() {
+  if (saving.value || savedShipmentId.value) return
+
   submitted.value = true
 
   if (
@@ -255,6 +258,17 @@ async function createShipment() {
     return
   }
 
+  const batchKeys = new Set<string>()
+
+  for (const [index, line] of lines.value.entries()) {
+    const key = JSON.stringify([line.productVarietyId, line.batchCode.trim().toUpperCase()])
+    if (batchKeys.has(key)) {
+      error.value = `Line ${index + 1}: this batch code is already used for the same variety.`
+      return
+    }
+    batchKeys.add(key)
+  }
+
   saving.value = true
   error.value = null
 
@@ -279,6 +293,8 @@ async function createShipment() {
           ).toISOString(),
       }),
     })
+
+    savedShipmentId.value = created.id
 
     for (const line of lines.value) {
       await apiFetch(
@@ -351,10 +367,13 @@ async function createShipment() {
 
     emit('created', created.id)
   } catch (exception) {
-    error.value =
-      exception instanceof Error
-        ? exception.message
-        : 'Unable to create inbound shipment.'
+    const message = exception instanceof Error
+      ? exception.message
+      : 'Unable to create inbound shipment.'
+
+    error.value = savedShipmentId.value
+      ? `Shipment ${form.trackingNumber} was saved as a draft but could not be completed. Return to the shipment list, inspect and cancel the incomplete draft if necessary before creating a new one. ${message}`
+      : message
   } finally {
     saving.value = false
   }
@@ -889,7 +908,7 @@ async function createShipment() {
 
         <CButton
           color="primary"
-          :disabled="saving"
+          :disabled="saving || !!savedShipmentId"
           @click="createShipment"
         >
           <CSpinner
