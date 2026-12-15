@@ -61,14 +61,47 @@ public sealed class InboundShipmentTests
     }
 
     [Fact]
-    public void AddLine_Should_Reject_Duplicate_Batch_Code()
+    public void AddLine_Should_Reject_Duplicate_Batch_Code_For_Same_Variety()
     {
         var shipment = CreateShipment();
 
         AddLine(shipment);
+        var original = shipment.Lines.Single();
 
         Should.Throw<InvalidOperationException>(() =>
-            AddLine(shipment));
+            shipment.AddLine(
+                original.ProductId,
+                original.ProductVarietyId,
+                new BatchCode(" batch-001 "),
+                new CrateQuantity(100),
+                new PackSize(10m),
+                null,
+                Now));
+        shipment.Lines.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void AddLine_Should_Allow_Shared_Batch_Code_Across_Products_And_Varieties()
+    {
+        var shipment = CreateShipment();
+        var apple = Guid.NewGuid();
+        var orange = Guid.NewGuid();
+
+        foreach (var product in new[] { apple, apple, orange })
+        {
+            shipment.AddLine(
+                product,
+                Guid.NewGuid(),
+                new BatchCode("B1"),
+                new CrateQuantity(100),
+                PackSize.ByCount(100),
+                new Money(125m, new Currency("INR")),
+                Now);
+        }
+
+        shipment.Lines.Count.ShouldBe(3);
+        shipment.Lines.Select(x => x.Id).Distinct().Count().ShouldBe(3);
+        shipment.Lines.ShouldAllBe(x => x.BatchCode.Value == "B1");
     }
 
     [Fact]

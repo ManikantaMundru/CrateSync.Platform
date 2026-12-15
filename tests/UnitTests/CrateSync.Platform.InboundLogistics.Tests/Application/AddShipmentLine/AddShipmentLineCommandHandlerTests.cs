@@ -107,6 +107,33 @@ public sealed class AddShipmentLineCommandHandlerTests
             .SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task Handle_Should_Return_Conflict_For_Duplicate_Batch_And_Variety()
+    {
+        var tenantId = Guid.NewGuid();
+        var shipment = CreateShipment(tenantId);
+        var productId = Guid.NewGuid();
+        var varietyId = Guid.NewGuid();
+        shipment.AddLine(productId, varietyId, new BatchCode("B1"),
+            new CrateQuantity(100), PackSize.ByCount(100), null, _timeProvider.GetUtcNow());
+        _tenantContext.TenantId.Returns(tenantId);
+        var cancellationToken = TestContext.Current.CancellationToken;
+        _repository.GetByIdAsync(shipment.Id, tenantId, cancellationToken).Returns(shipment);
+
+        var handler = new AddShipmentLineCommandHandler(
+            _repository, _unitOfWork, _tenantContext, _timeProvider);
+
+        var result = await handler.Handle(
+            new AddShipmentLineCommand(shipment.Id.Value, productId, varietyId,
+                " b1 ", 100, null, FruitsPerPack: 100),
+            cancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("InboundLogistics.Shipment.DuplicateBatchForVariety");
+        shipment.Lines.Count.ShouldBe(1);
+        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
     private InboundShipment CreateShipment(Guid tenantId) =>
         InboundShipment.Create(
             tenantId,

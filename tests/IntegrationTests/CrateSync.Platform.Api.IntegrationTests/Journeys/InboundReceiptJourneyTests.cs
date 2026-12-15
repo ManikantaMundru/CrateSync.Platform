@@ -189,6 +189,34 @@ public sealed class InboundReceiptJourneyTests(
         stockB.PackWeightKg.ShouldBe(18m);
     }
 
+    [Fact]
+    public async Task InboundShipment_ShouldAllowSharedBatchCodeAcrossVarieties()
+    {
+        await factory.ResetAsync();
+        using var client = factory.CreateClient();
+
+        var (appleId, appleVarietyId) = await JourneyTestData.CreateProductAsync(factory);
+        var (orangeId, orangeVarietyId) = await JourneyTestData.CreateProductAsync(factory);
+
+        var created = await client.PostAsJsonAsync("/api/InboundShipment",
+            new CreateInboundShipmentRequest(Guid.NewGuid(), $"TRACK-{Guid.NewGuid():N}",
+                "ZA", DateTimeOffset.UtcNow.AddDays(5)));
+        created.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var shipmentId = (await created.Content.ReadFromJsonAsync<CreateInboundShipmentResponse>())!.Id;
+        var path = $"/api/InboundShipment/{shipmentId}/lines";
+
+        var first = new AddShipmentLineRequest(appleId, appleVarietyId, "B1", 1000, null, 2500m, "INR", 100);
+        var second = new AddShipmentLineRequest(orangeId, orangeVarietyId, "B1", 1300, null, 1500m, "INR", 150);
+
+        (await client.PostAsJsonAsync(path, first)).StatusCode.ShouldBe(HttpStatusCode.Created);
+        (await client.PostAsJsonAsync(path, second)).StatusCode.ShouldBe(HttpStatusCode.Created);
+        (await client.PostAsJsonAsync(path, first)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+
+        var shipment = await client.GetFromJsonAsync<ShipmentResponse>($"/api/InboundShipment/{shipmentId}");
+        shipment.ShouldNotBeNull();
+        shipment.Lines.Count.ShouldBe(2);
+    }
+
     private static async Task<Guid> CreateDeliveryAsync(
         HttpClient client,
         Guid shipmentId,
