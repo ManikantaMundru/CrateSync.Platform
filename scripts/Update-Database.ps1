@@ -83,12 +83,26 @@ if ($Environment -ne 'Development' -and
 
 $previousAspNetEnvironment = $env:ASPNETCORE_ENVIRONMENT
 $previousDotNetEnvironment = $env:DOTNET_ENVIRONMENT
+# Design-time context construction does not require deployed certificates.
+# These process-local overrides are restored even when migration commands fail.
+$designTimeOverrides = @{
+    DataProtection__UseSqlKeyRing = 'false'
+    IdentityServer__UseConfiguredSigningCertificate = 'false'
+    BootstrapSuperAdmin__Enabled = 'false'
+}
+$previousOverrides = @{}
+foreach ($name in $designTimeOverrides.Keys) {
+    $previousOverrides[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+}
 
 Push-Location $root
 
 try {
     $env:ASPNETCORE_ENVIRONMENT = $Environment
     $env:DOTNET_ENVIRONMENT = $Environment
+    foreach ($name in $designTimeOverrides.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $designTimeOverrides[$name], 'Process')
+    }
 
     & dotnet ef --version
     if ($LASTEXITCODE -ne 0) {
@@ -133,9 +147,19 @@ try {
         if (-not $json.Success) {
             throw "No migration JSON returned for $($target.Context)."
         }
-        $state = @($json.Value | ConvertFrom-Json)
-        if (@($state | Where-Object { $null -eq $_.applied }).Count -gt 0) {
-            throw "Cannot determine applied migrations for $($target.Context). Check database connectivity."
+        # Windows PowerShell 5.1 emits a JSON array as one pipeline object.
+        # Assign first, then enumerate explicitly to avoid nested arrays and
+        # treating an array of applied flags as a single truthy value.
+        $parsed = ConvertFrom-Json -InputObject $json.Value
+        $state = @(foreach ($migration in $parsed) {
+            if ($migration.id -isnot [string] -or
+                $migration.applied -isnot [bool]) {
+                throw "Invalid migration state for $($target.Context). Check database connectivity."
+            }
+            $migration
+        })
+        if ($state.Count -eq 0) {
+            throw "No migration state returned for $($target.Context)."
         }
         return $state
     }
@@ -175,11 +199,19 @@ try {
             if ($stage.Count -ne 1) {
                 throw "Inventory prerequisite migration $prerequisite was not found."
             }
-            if (-not $stage[0].applied) {
+            if ($stage[0].applied -eq $false) {
                 if (@($state | Where-Object { $_.applied -and $_.id -gt $prerequisite }).Count -gt 0) {
                     throw 'Inventory migration history is inconsistent. Refusing to downgrade.'
                 }
                 Invoke-Migration $inventory $prerequisite
+                $verifiedState = @(Get-MigrationState $inventory)
+                $verifiedStage = @($verifiedState | Where-Object { $_.id -eq $prerequisite })
+                if ($verifiedStage.Count -ne 1 -or $verifiedStage[0].applied -ne $true) {
+                    throw 'Inventory prerequisite was not confirmed applied. Sales will not be migrated.'
+                }
+            }
+            else {
+                Write-Host "Inventory prerequisite $prerequisite is already applied."
             }
             continue
         }
@@ -201,5 +233,8 @@ try {
 finally {
     $env:ASPNETCORE_ENVIRONMENT = $previousAspNetEnvironment
     $env:DOTNET_ENVIRONMENT = $previousDotNetEnvironment
+    foreach ($name in $previousOverrides.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $previousOverrides[$name], 'Process')
+    }
     Pop-Location
 }
