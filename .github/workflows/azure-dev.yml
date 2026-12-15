@@ -1,0 +1,66 @@
+name: Azure dev deployment
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: azure-dev
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    environment: azure-dev
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+      VITE_IDENTITY_AUTHORITY: ${{ vars.VITE_IDENTITY_AUTHORITY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build backend hosts
+        run: |
+          dotnet publish src/Host/CrateSync.Platform.Api -c Release -o artifacts/api
+          dotnet publish src/Host/CrateSync.Platform.IdentityServer -c Release -o artifacts/identity
+      - name: Build frontend
+        working-directory: src/Web/cratesync-web
+        run: |
+          test -n "$VITE_API_BASE_URL"
+          test -n "$VITE_IDENTITY_AUTHORITY"
+          npm install
+          npm run build
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy IdentityServer
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_IDENTITY_APP }}
+          package: artifacts/identity
+      - name: Deploy API
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_API_APP }}
+          package: artifacts/api
+      - name: Deploy built SPA
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+          action: upload
+          app_location: src/Web/cratesync-web/dist
+          skip_app_build: true
+          skip_api_build: true
