@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/Solution Items/">
     <File Path=".gitignore" />
+    <File Path="Deploy-Dev.ps1" />
     <File Path="README.md" />
   </Folder>
   <Folder Name="/src/" />
@@ -50,7 +51,7 @@
     <Project Path="src/Modules/Inventory/CrateSync.Platform.Inventory.Domain/CrateSync.Platform.Inventory.Domain.csproj" />
     <Project Path="src/Modules/Inventory/CrateSync.Platform.Inventory.Infrastructure/CrateSync.Platform.Inventory.Infrastructure.csproj" />
   </Folder>
-  <Folder Name="/src/Modules/Invoicing/" Id="faba5aed-8473-ecdd-f898-04a2f061ec74">
+  <Folder Name="/src/Modules/Invoicing/">
     <Project Path="src/Modules/Invoicing/CrateSync.Platform.Invoicing.Application/CrateSync.Platform.Invoicing.Application.csproj" />
     <Project Path="src/Modules/Invoicing/CrateSync.Platform.Invoicing.Contracts/CrateSync.Platform.Invoicing.Contracts.csproj" />
     <Project Path="src/Modules/Invoicing/CrateSync.Platform.Invoicing.Domain/CrateSync.Platform.Invoicing.Domain.csproj" />
