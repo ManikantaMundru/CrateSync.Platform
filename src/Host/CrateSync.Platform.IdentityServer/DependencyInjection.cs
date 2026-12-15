@@ -1,5 +1,6 @@
 using CrateSync.Platform.BuildingBlocks.Infrastructure;
 using CrateSync.Platform.Identity.Infrastructure.Identity;
+using CrateSync.Platform.Identity.Infrastructure.Security;
 using CrateSync.Platform.IdentityServer.Configuration;
 using CrateSync.Platform.IdentityServer.Services;
 using CrateSync.Platform.Tenancy.Infrastructure;
@@ -32,6 +33,9 @@ public static class DependencyInjection
         services.AddSingleton<WebClientReturnUrlService>();
         services.AddTenancyInfrastructure(configuration);
 
+        var useConfiguredSigningCertificate =
+            configuration.GetValue<bool>("IdentityServer:UseConfiguredSigningCertificate");
+
         var identityServer =
             services
                 .AddIdentityServer(options =>
@@ -42,7 +46,8 @@ public static class DependencyInjection
                     options.UserInteraction.LogoutUrl =
                         "/Account/Logout";
 
-                    options.KeyManagement.Enabled = !environment.IsDevelopment();
+                    options.KeyManagement.Enabled =
+                        !environment.IsDevelopment() && !useConfiguredSigningCertificate;
                 })
                 .AddAspNetIdentity<ApplicationUser>()
                 .AddProfileService<CrateSyncProfileService>()
@@ -81,7 +86,12 @@ public static class DependencyInjection
                         60 * 60;
                 });
 
-        if (environment.IsDevelopment())
+        if (useConfiguredSigningCertificate)
+        {
+            identityServer.AddSigningCredential(
+                DeploymentCertificate.Load(configuration, "IdentityServer:SigningCertificate"));
+        }
+        else if (environment.IsDevelopment())
         {
             identityServer
                 .AddDeveloperSigningCredential();
